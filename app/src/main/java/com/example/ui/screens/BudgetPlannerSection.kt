@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Savings
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -38,8 +39,10 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +61,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.models.BudgetCategoryEntry
 import com.example.models.BudgetCategoryStatus
+import com.example.models.SmsLedgerSummary
+import com.example.models.SmsTransactionEntry
+import com.example.models.SmsTransactionType
 import com.example.providers.FireViewModel
 import com.example.ui.components.MetricCard
 import com.example.ui.theme.AmberGold
@@ -66,6 +72,7 @@ import com.example.ui.theme.DeepObsidian
 import com.example.ui.theme.EmeraldGreen
 import com.example.ui.theme.RoseCrimson
 import com.example.ui.theme.SurfaceCard
+import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -83,19 +90,39 @@ fun BudgetPlannerSection(
     val useRecurringIncome by viewModel.useRecurringBudgetIncome.collectAsState()
     val customIncome by viewModel.customBudgetIncome.collectAsState()
     val recurringTransactions by viewModel.recurringTransactions.collectAsState()
+    val smsEntries by viewModel.smsEntries.collectAsState()
+    val smsLedgerSummary by viewModel.smsLedgerSummary.collectAsState()
+    val incomingSharedSmsText by viewModel.incomingSharedSmsText.collectAsState()
 
     var showAddDialog by remember { mutableStateOf(false) }
     var editingCategory by remember { mutableStateOf<BudgetCategoryEntry?>(null) }
+    var showSmsImportDialog by remember { mutableStateOf(false) }
+    var prefillSmsText by remember { mutableStateOf("") }
+    var showAllSmsEntries by remember { mutableStateOf(false) }
     var customIncomeText by remember(customIncome) { mutableStateOf(customIncome.roundToInt().toString()) }
+
+    LaunchedEffect(incomingSharedSmsText) {
+        val shared = incomingSharedSmsText
+        if (!shared.isNullOrBlank()) {
+            prefillSmsText = shared
+            showSmsImportDialog = true
+            viewModel.consumeSharedSmsText()
+        }
+    }
 
     val quickStep = if (isIndian) 1_000.0 else 50.0
 
     // 2x2 KPI Overview
     Row(modifier = Modifier.fillMaxWidth()) {
+        val incomeSubtitle = if (summary.smsCreditsIncluded > 0.0) {
+            "Income ${viewModel.formatShortCurrency(summary.monthlyIncome)} (+${viewModel.formatShortCurrency(summary.smsCreditsIncluded)} SMS)"
+        } else {
+            "Income ${viewModel.formatShortCurrency(summary.monthlyIncome)}"
+        }
         MetricCard(
             title = "Monthly Budgeted",
             value = viewModel.formatShortCurrency(summary.totalBudgetedLimit),
-            subtitle = "Income ${viewModel.formatShortCurrency(summary.monthlyIncome)}",
+            subtitle = incomeSubtitle,
             color = CyanAccent,
             modifier = Modifier.weight(1f)
         )
@@ -264,6 +291,24 @@ fun BudgetPlannerSection(
     }
 
     Spacer(Modifier.height(14.dp))
+    SmsBankAlertLedgerCard(
+        smsEntries = smsEntries,
+        ledgerSummary = smsLedgerSummary,
+        showAllEntries = showAllSmsEntries,
+        onToggleShowAll = { showAllSmsEntries = !showAllSmsEntries },
+        formatCurrency = viewModel::formatCurrency,
+        formatShort = viewModel::formatShortCurrency,
+        onOpenImport = {
+            prefillSmsText = ""
+            showSmsImportDialog = true
+        },
+        onRemoveEntry = { entry ->
+            viewModel.removeSmsEntry(context, entry.id)
+            onFeedback("Reverted SMS ${entry.type.label.lowercase()}: ${entry.merchant}")
+        }
+    )
+
+    Spacer(Modifier.height(14.dp))
     Text("CATEGORY BUDGETS & SAVING TARGETS (${summary.categories.size})", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
     Spacer(Modifier.height(8.dp))
 
@@ -312,6 +357,283 @@ fun BudgetPlannerSection(
                 editingCategory = null
             }
         )
+    }
+
+    if (showSmsImportDialog) {
+        SmsImportDialog(
+            initialText = prefillSmsText,
+            isIndianCurrency = isIndian,
+            existingBudgetCategories = summary.categories.map { it.entry.name },
+            formatCurrency = viewModel::formatCurrency,
+            parseSmsInput = viewModel::parseSmsInput,
+            onDismiss = {
+                showSmsImportDialog = false
+                prefillSmsText = ""
+            },
+            onConfirmImport = { drafts ->
+                val count = viewModel.importParsedSmsDrafts(context, drafts)
+                showSmsImportDialog = false
+                prefillSmsText = ""
+                if (count > 0) {
+                    onFeedback("Imported $count SMS transaction(s) by source & updated budget")
+                } else {
+                    onFeedback("No new SMS transactions imported")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SmsBankAlertLedgerCard(
+    smsEntries: List<SmsTransactionEntry>,
+    ledgerSummary: SmsLedgerSummary,
+    showAllEntries: Boolean,
+    onToggleShowAll: () -> Unit,
+    formatCurrency: (Double) -> String,
+    formatShort: (Double) -> String,
+    onOpenImport: () -> Unit,
+    onRemoveEntry: (SmsTransactionEntry) -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = SurfaceCard),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, CyanAccent.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+            .testTag("sms_ledger_card")
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Sms,
+                        contentDescription = null,
+                        tint = CyanAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "SMS & BANK ALERT AUTO-FILL",
+                        color = TextPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .background(EmeraldGreen.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "OFFLINE • NO READ_SMS",
+                        color = EmeraldGreen,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Paste or share bank, card, and UPI alerts from Messages to fulfill monthly expenses, credits, and per-source totals on-device.",
+                color = TextSecondary,
+                fontSize = 11.sp,
+                lineHeight = 16.sp
+            )
+
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = onOpenImport,
+                border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.5f)),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("open_sms_import_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Sms,
+                    contentDescription = null,
+                    tint = CyanAccent,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "Paste / Import Bank SMS",
+                    color = CyanAccent,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp
+                )
+            }
+
+            if (ledgerSummary.entryCount > 0) {
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Credits: +${formatShort(ledgerSummary.totalCredits)}",
+                        color = EmeraldGreen,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp
+                    )
+                    Text(
+                        text = "Expenses: -${formatShort(ledgerSummary.totalExpenses)}",
+                        color = RoseCrimson,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp
+                    )
+                    Text(
+                        text = "${ledgerSummary.entryCount} Alert(s)",
+                        color = TextMuted,
+                        fontSize = 11.sp
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "SOURCE BREAKDOWN (${ledgerSummary.sourceBreakdowns.size})",
+                    color = TextSecondary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp
+                )
+                Spacer(Modifier.height(6.dp))
+
+                ledgerSummary.sourceBreakdowns.forEach { src ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp)
+                            .background(SurfaceElevated, RoundedCornerShape(10.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = src.sourceName,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp
+                            )
+                            Text(
+                                text = "${src.transactionCount} tx • Net ${if (src.netFlow >= 0) "+" else "-"}${formatCurrency(kotlin.math.abs(src.netFlow))}",
+                                color = if (src.netFlow >= 0) EmeraldGreen else AmberGold,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = "Cr +${formatShort(src.totalCredits)}",
+                                color = EmeraldGreen,
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Text(
+                                text = "Exp -${formatShort(src.totalExpenses)}",
+                                color = RoseCrimson,
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                val visibleEntries = if (showAllEntries) smsEntries else smsEntries.take(6)
+                Text(
+                    text = "IMPORTED SMS ENTRIES (${smsEntries.size})",
+                    color = TextSecondary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp
+                )
+                Spacer(Modifier.height(4.dp))
+
+                visibleEntries.forEach { entry ->
+                    val isCredit = entry.type == SmsTransactionType.CREDIT
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp)
+                            .background(SurfaceElevated, RoundedCornerShape(10.dp))
+                            .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = entry.merchant,
+                                color = TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "${entry.sourceName} • ${entry.category}",
+                                color = TextMuted,
+                                fontSize = 10.sp
+                            )
+                        }
+                        Text(
+                            text = "${if (isCredit) "+" else "-"}${formatCurrency(entry.amount)}",
+                            color = if (isCredit) EmeraldGreen else RoseCrimson,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                        IconButton(
+                            onClick = { onRemoveEntry(entry) },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("remove_sms_entry_${entry.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Revert SMS ${entry.merchant}",
+                                tint = RoseCrimson,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (smsEntries.size > 6) {
+                    TextButton(
+                        onClick = onToggleShowAll,
+                        modifier = Modifier
+                            .align(Alignment.End)
+                            .height(48.dp)
+                    ) {
+                        Text(
+                            text = if (showAllEntries) "Show fewer" else "Show all (${smsEntries.size})",
+                            color = CyanAccent,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

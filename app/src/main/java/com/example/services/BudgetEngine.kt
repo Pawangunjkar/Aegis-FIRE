@@ -13,18 +13,21 @@ object BudgetEngine {
         categories: List<BudgetCategoryEntry>,
         recurringTransactions: List<RecurringTransaction>,
         useRecurringIncome: Boolean = true,
-        customMonthlyIncome: Double = 0.0
+        customMonthlyIncome: Double = 0.0,
+        extraCredits: Double = 0.0
     ): BudgetPlanSummary {
         val activeRules = recurringTransactions.filter { it.isActive && it.amount > 0.0 }
         val recurringIncome = activeRules
             .filter { it.type == RecurringType.INCOME }
             .sumOf { it.amount / it.frequency.monthsInterval.toDouble() }
 
-        val effectiveIncome = if (useRecurringIncome && recurringIncome > 0.0) {
+        val baseIncome = if (useRecurringIncome && recurringIncome > 0.0) {
             recurringIncome
         } else {
             customMonthlyIncome.coerceAtLeast(0.0)
         }
+        val safeSmsCredits = extraCredits.coerceAtLeast(0.0)
+        val effectiveIncome = baseIncome + safeSmsCredits
 
         val activeExpenses = activeRules.filter { it.type == RecurringType.EXPENSE }
 
@@ -107,7 +110,8 @@ object BudgetEngine {
             unallocatedIncome = unallocated,
             savingsRatePercent = savingsRate,
             overBudgetCount = overBudgetCount,
-            categories = statuses
+            categories = statuses,
+            smsCreditsIncluded = safeSmsCredits
         )
     }
 

@@ -3,6 +3,9 @@ package com.example.services
 import com.example.models.AssetAllocationSlice
 import com.example.models.AssetHolding
 import com.example.models.AssetType
+import com.example.models.EpfParams
+import com.example.models.EpfResult
+import com.example.models.EpfYearPoint
 import com.example.models.FdParams
 import com.example.models.FdResult
 import com.example.models.GoalParams
@@ -11,9 +14,13 @@ import com.example.models.InflationImpactParams
 import com.example.models.InflationImpactResult
 import com.example.models.LiabilityItem
 import com.example.models.PortfolioSummary
+import com.example.models.PpfParams
+import com.example.models.PpfResult
+import com.example.models.PpfYearPoint
 import com.example.models.SipParams
 import com.example.models.SipResult
 import com.example.models.SipYearPoint
+import com.example.models.StepUpComparisonResult
 import com.example.models.SwpParams
 import com.example.models.SwpResult
 import kotlin.math.pow
@@ -344,6 +351,81 @@ object InvestmentEngine {
             investedRealValue = investedRealVal,
             inflatedCostTimeline = inflatedCostCurve,
             purchasingPowerTimeline = purchasingPowerCurve
+        )
+    }
+
+    fun calculateStepUpComparison(params: SipParams): StepUpComparisonResult {
+        val stepUpRes = calculateSip(params)
+        val flatRes = calculateSip(params.copy(annualStepUpRate = 0.0))
+        val extra = (stepUpRes.maturityValue - flatRes.maturityValue).coerceAtLeast(0.0)
+        val mult = if (flatRes.maturityValue > 0.0) stepUpRes.maturityValue / flatRes.maturityValue else 1.0
+        return StepUpComparisonResult(
+            stepUpResult = stepUpRes,
+            flatResult = flatRes,
+            extraCorpusGenerated = extra,
+            multiplierVsFlat = mult
+        )
+    }
+
+    fun calculatePpf(params: PpfParams): PpfResult {
+        val years = params.tenureYears.coerceIn(15, 35)
+        val annualDeposit = params.yearlyContribution.coerceIn(500.0, 150_000.0)
+        val rate = params.annualInterestRate.coerceIn(0.0, 0.15)
+
+        var invested = 0.0
+        var balance = 0.0
+        val timeline = mutableListOf(PpfYearPoint(0, 0.0, 0.0, 0.0))
+
+        for (y in 1..years) {
+            invested += annualDeposit
+            val yearBase = balance + annualDeposit
+            val interestEarned = yearBase * rate
+            balance = yearBase + interestEarned
+            timeline.add(PpfYearPoint(y, invested, balance, interestEarned))
+        }
+
+        return PpfResult(
+            totalInvested = invested,
+            totalInterest = (balance - invested).coerceAtLeast(0.0),
+            maturityValue = balance,
+            timeline = timeline
+        )
+    }
+
+    fun calculateEpf(params: EpfParams): EpfResult {
+        val currentAge = params.currentAge.coerceIn(18, 65)
+        val retireAge = params.retirementAge.coerceIn(currentAge + 1, 70)
+        val years = retireAge - currentAge
+        val rate = params.epfInterestRate.coerceIn(0.0, 0.15)
+        val monthlyRate = rate / 12.0
+        val increment = params.annualSalaryIncrement.coerceIn(0.0, 0.25)
+
+        var balance = params.currentEpfBalance.coerceAtLeast(0.0)
+        var basicDa = params.monthlyBasicDa.coerceAtLeast(0.0)
+        var empContrib = 0.0
+        var emplerContrib = 0.0
+        val timeline = mutableListOf(EpfYearPoint(currentAge, 0.0, balance))
+
+        for (y in 1..years) {
+            val empMonth = basicDa * params.employeePercent.coerceIn(0.0, 0.50)
+            val emplerMonth = basicDa * params.employerEpfPercent.coerceIn(0.0, 0.25)
+            for (m in 1..12) {
+                balance = (balance + empMonth + emplerMonth) * (1.0 + monthlyRate)
+                empContrib += empMonth
+                emplerContrib += emplerMonth
+            }
+            timeline.add(EpfYearPoint(currentAge + y, empContrib + emplerContrib, balance))
+            basicDa *= (1.0 + increment)
+        }
+
+        val totalInterest = (balance - params.currentEpfBalance.coerceAtLeast(0.0) - empContrib - emplerContrib).coerceAtLeast(0.0)
+        return EpfResult(
+            yearsToRetirement = years,
+            totalEmployeeContribution = empContrib,
+            totalEmployerContribution = emplerContrib,
+            totalInterestEarned = totalInterest,
+            maturityCorpus = balance,
+            timeline = timeline
         )
     }
 }

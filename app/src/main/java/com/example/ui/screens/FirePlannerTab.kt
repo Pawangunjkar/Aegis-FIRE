@@ -52,6 +52,7 @@ import com.example.ui.components.AboutAuthorDialog
 import com.example.ui.components.AuthorFooterBadge
 import com.example.ui.components.DailyTipCard
 import com.example.ui.components.FiScoreCompactBanner
+import com.example.ui.components.FinancialDisclaimerFooter
 import com.example.ui.components.LegendDot
 import com.example.ui.components.MetricCard
 import com.example.ui.components.SliderInput
@@ -75,7 +76,9 @@ fun FirePlannerTab(
     isAdLoading: Boolean,
     onRunMonteCarlo: () -> Unit,
     onExportPdf: () -> Unit,
-    onFeedbackMessage: (String) -> Unit = {}
+    onFeedbackMessage: (String) -> Unit = {},
+    isPrivacyOptionsRequired: Boolean = false,
+    onOpenPrivacyOptions: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -393,6 +396,8 @@ fun FirePlannerTab(
         }
 
         Spacer(modifier = Modifier.height(14.dp))
+        FinancialDisclaimerFooter(testTag = "fire_disclaimer_footer")
+        Spacer(modifier = Modifier.height(12.dp))
         AuthorFooterBadge(onClick = { showAuthorDialog = true })
         Spacer(modifier = Modifier.height(24.dp))
     }
@@ -404,6 +409,8 @@ fun FirePlannerTab(
                 showAuthorDialog = false
                 viewModel.openPrivacyPolicy()
             },
+            isPrivacyOptionsRequired = isPrivacyOptionsRequired,
+            onOpenPrivacyOptions = onOpenPrivacyOptions,
             onDismiss = { showAuthorDialog = false }
         )
     }

@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.R
+import com.example.ui.theme.AmberGold
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.EmeraldGreen
 import com.example.ui.theme.SurfaceCard
@@ -63,6 +65,8 @@ import com.example.ui.theme.TextSecondary
 fun AboutAuthorCard(
     onFeedbackMessage: (String) -> Unit = {},
     onOpenPrivacyPolicy: (() -> Unit)? = null,
+    isPrivacyOptionsRequired: Boolean = false,
+    onOpenPrivacyOptions: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -181,7 +185,7 @@ fun AboutAuthorCard(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "Offline-first financial calculations. Collects no user data.",
+                    text = "Financial plans stay on your device. Free tier uses AdMob.",
                     color = TextSecondary,
                     fontSize = 11.sp
                 )
@@ -244,6 +248,33 @@ fun AboutAuthorCard(
                     )
                 }
             }
+
+            if (isPrivacyOptionsRequired && onOpenPrivacyOptions != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onOpenPrivacyOptions,
+                    border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.55f)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("privacy_ad_choices_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PrivacyTip,
+                        contentDescription = null,
+                        tint = AmberGold,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(id = R.string.privacy_ad_choices_cta),
+                        color = AmberGold,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp
+                    )
+                }
+            }
         }
     }
 }
@@ -286,6 +317,8 @@ fun AuthorFooterBadge(
 fun AboutAuthorDialog(
     onFeedbackMessage: (String) -> Unit,
     onOpenPrivacyPolicy: (() -> Unit)? = null,
+    isPrivacyOptionsRequired: Boolean = false,
+    onOpenPrivacyOptions: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -303,7 +336,9 @@ fun AboutAuthorDialog(
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 AboutAuthorCard(
                     onFeedbackMessage = onFeedbackMessage,
-                    onOpenPrivacyPolicy = onOpenPrivacyPolicy
+                    onOpenPrivacyPolicy = onOpenPrivacyPolicy,
+                    isPrivacyOptionsRequired = isPrivacyOptionsRequired,
+                    onOpenPrivacyOptions = onOpenPrivacyOptions
                 )
             }
         },

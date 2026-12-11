@@ -17,6 +17,13 @@ data class FireParameters(
 )
 
 @JsonClass(generateAdapter = true)
+data class MonteCarloSettings(
+    val iterations: Int = 1000,
+    val returnVolatility: Double = 0.15,
+    val inflationVolatility: Double = 0.0
+)
+
+@JsonClass(generateAdapter = true)
 data class FireResult(
     val targetFireNumber: Double,
     val grossAccumulated: Double,
@@ -42,7 +49,18 @@ data class MonteCarloResult(
     val longevity40Probability: Double = 0.0,
     val percentile10: List<Double>,
     val percentile50: List<Double>,
-    val percentile90: List<Double>
+    val percentile90: List<Double>,
+    val simulationCount: Int = 1000
+)
+
+data class SavedScenarioComparisonItem(
+    val name: String,
+    val params: FireParameters,
+    val targetFireNumber: Double,
+    val netProjected: Double,
+    val fireAge: Int,
+    val savingsRatePercent: Double,
+    val monteCarloSuccessPercent: Double
 )
 
 enum class AppTab(val label: String) {
@@ -54,6 +72,9 @@ enum class AppTab(val label: String) {
 
 enum class CalculatorMode(val label: String) {
     SIP("SIP"),
+    STEP_UP_SIP("Step-Up SIP"),
+    PPF("PPF"),
+    EPF("EPF"),
     SWP("SWP"),
     FD_BONDS("FD & Bonds"),
     GOAL("Savings Goal"),
@@ -161,6 +182,59 @@ data class SipResult(
     val maturityValue: Double,
     val inflationAdjustedValue: Double,
     val timeline: List<SipYearPoint>
+)
+
+data class StepUpComparisonResult(
+    val stepUpResult: SipResult,
+    val flatResult: SipResult,
+    val extraCorpusGenerated: Double,
+    val multiplierVsFlat: Double
+)
+
+data class PpfParams(
+    val yearlyContribution: Double = 150_000.0,
+    val annualInterestRate: Double = 0.071,
+    val tenureYears: Int = 15
+)
+
+data class PpfYearPoint(
+    val year: Int,
+    val totalInvested: Double,
+    val closingBalance: Double,
+    val interestEarnedYear: Double
+)
+
+data class PpfResult(
+    val totalInvested: Double,
+    val totalInterest: Double,
+    val maturityValue: Double,
+    val timeline: List<PpfYearPoint>
+)
+
+data class EpfParams(
+    val currentAge: Int = 28,
+    val retirementAge: Int = 58,
+    val currentEpfBalance: Double = 250_000.0,
+    val monthlyBasicDa: Double = 60_000.0,
+    val employeePercent: Double = 0.12,
+    val employerEpfPercent: Double = 0.0367,
+    val annualSalaryIncrement: Double = 0.07,
+    val epfInterestRate: Double = 0.0825
+)
+
+data class EpfYearPoint(
+    val age: Int,
+    val totalContributed: Double,
+    val closingBalance: Double
+)
+
+data class EpfResult(
+    val yearsToRetirement: Int,
+    val totalEmployeeContribution: Double,
+    val totalEmployerContribution: Double,
+    val totalInterestEarned: Double,
+    val maturityCorpus: Double,
+    val timeline: List<EpfYearPoint>
 )
 
 data class SwpParams(
@@ -422,7 +496,7 @@ data class RecurringCashflowSummary(
 data class ProEntitlementState(
     val isProUnlocked: Boolean = false,
     val productId: String = "aegis_fire_pro",
-    val formattedPrice: String = "$3.99",
+    val formattedPrice: String = "",
     val isStoreReady: Boolean = false,
     val isPurchasePending: Boolean = false,
     val statusMessage: String? = null
@@ -461,7 +535,8 @@ data class BudgetPlanSummary(
     val unallocatedIncome: Double,
     val savingsRatePercent: Double,
     val overBudgetCount: Int,
-    val categories: List<BudgetCategoryStatus>
+    val categories: List<BudgetCategoryStatus>,
+    val smsCreditsIncluded: Double = 0.0
 )
 
 enum class FiAchievementCategory(val label: String) {
@@ -526,5 +601,70 @@ data class DailyFinancialTip(
     val actionableTip: String
 )
 
+enum class SmsTransactionType(val label: String) {
+    EXPENSE("Expense"),
+    CREDIT("Credit")
+}
 
+@JsonClass(generateAdapter = true)
+data class SmsTransactionEntry(
+    val id: String,
+    val rawMessage: String,
+    val fingerprint: String,
+    val type: SmsTransactionType,
+    val amount: Double,
+    val sourceName: String,
+    val merchant: String,
+    val category: String,
+    val appliedBudgetCategoryId: String? = null,
+    val importedAtMillis: Long = System.currentTimeMillis()
+)
 
+data class ParsedSmsDraft(
+    val rawMessage: String,
+    val fingerprint: String,
+    val type: SmsTransactionType,
+    val amount: Double,
+    val sourceName: String,
+    val merchant: String,
+    val suggestedCategory: String,
+    val isDuplicate: Boolean = false
+)
+
+data class SourceLedgerBreakdown(
+    val sourceName: String,
+    val totalExpenses: Double,
+    val totalCredits: Double,
+    val transactionCount: Int
+) {
+    val netFlow: Double
+        get() = totalCredits - totalExpenses
+}
+
+data class SmsLedgerSummary(
+    val totalExpenses: Double,
+    val totalCredits: Double,
+    val entryCount: Int,
+    val sourceBreakdowns: List<SourceLedgerBreakdown>
+)
+
+@JsonClass(generateAdapter = true)
+data class AegisFullBackup(
+    val appIdentifier: String = "com.pawangunjkar.aegisfire",
+    val schemaVersion: Int = 1,
+    val exportedAtMillis: Long = System.currentTimeMillis(),
+    val isIndianCurrency: Boolean = false,
+    val fireParameters: FireParameters = FireParameters(),
+    val monteCarloSettings: MonteCarloSettings = MonteCarloSettings(),
+    val holdings: List<AssetHolding> = emptyList(),
+    val liabilities: List<LiabilityItem> = emptyList(),
+    val debtAccounts: List<DebtAccount> = emptyList(),
+    val recurringTransactions: List<RecurringTransaction> = emptyList(),
+    val cashflowLogs: List<CashflowExecutionLog> = emptyList(),
+    val budgetCategories: List<BudgetCategoryEntry> = emptyList(),
+    val useRecurringBudgetIncome: Boolean = true,
+    val customBudgetIncome: Double = 7_500.0,
+    val smsEntries: List<SmsTransactionEntry> = emptyList(),
+    val bookmarkedTipIds: List<Int> = emptyList(),
+    val savedProfiles: Map<String, FireParameters> = emptyMap()
+)

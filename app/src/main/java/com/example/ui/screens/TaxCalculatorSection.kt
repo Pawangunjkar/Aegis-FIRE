@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
@@ -24,12 +26,14 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +45,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.models.TaxRegime
 import com.example.providers.FireViewModel
+import com.example.services.TaxEngine
+import com.example.services.TaxYearConstants
+import com.example.ui.components.FinancialDisclaimerFooter
 import com.example.ui.components.MetricCard
 import com.example.ui.components.SliderInput
 import com.example.ui.theme.AmberGold
@@ -67,8 +74,8 @@ fun TaxCalculatorSection(
     val fmtShort: (Double) -> String = { amount -> viewModel.formatShortCurrency(amount, forceIndian = isIndianTax) }
 
     val maxIncome = if (isIndianTax) 6_000_000f else 400_000f
-    val maxRetirement = if (isIndianTax) 150_000f else 30_500f
-    val maxExtraDed = if (isIndianTax) 150_000f else 12_000f
+    val maxRetirement = if (isIndianTax) TaxYearConstants.IN_OLD_SEC_80C_CAP.toFloat() else TaxYearConstants.US_RETIREMENT_401K_CAP.toFloat()
+    val maxExtraDed = if (isIndianTax) TaxYearConstants.IN_OLD_ADDITIONAL_CAP.toFloat() else TaxYearConstants.US_HSA_FAMILY_CAP.toFloat()
     val maxCapGains = if (isIndianTax) 2_000_000f else 150_000f
 
     // 2x2 Summary KPI Cards
@@ -112,8 +119,35 @@ fun TaxCalculatorSection(
 
     Spacer(Modifier.height(14.dp))
 
-    // Tax System & Filing Regime Selector
-    Text("TAX REGIME & FILING BRACKETS", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+    // Tax System & Filing Regime Selector + Active Tax Year Label
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "TAX REGIME & FILING BRACKETS",
+            color = TextSecondary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.sp
+        )
+        Box(
+            modifier = Modifier
+                .background(CyanAccent.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                .border(1.dp, CyanAccent.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+                .testTag("tax_year_rules_badge")
+        ) {
+            Text(
+                text = TaxYearConstants.labelForRegime(params.regime),
+                color = CyanAccent,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
     Spacer(Modifier.height(8.dp))
     val regimeRows = TaxRegime.entries.chunked(2)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -150,6 +184,101 @@ fun TaxCalculatorSection(
                             .weight(1f)
                             .testTag("tax_regime_${regimeOption.name.lowercase()}")
                     )
+                }
+            }
+        }
+    }
+
+    if (isIndianTax) {
+        Spacer(Modifier.height(12.dp))
+        val comparison = remember(params) { TaxEngine.compareIndianRegimes(params) }
+        Card(
+            colors = CardDefaults.cardColors(containerColor = SurfaceElevated),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, EmeraldGreen.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
+                .testTag("old_vs_new_comparison_card")
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Rounded.CompareArrows, contentDescription = null, tint = EmeraldGreen, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = "OLD VS NEW REGIME (${TaxYearConstants.INDIA_TAX_YEAR_LABEL})",
+                            color = EmeraldGreen,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.9.sp
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(SurfaceCard, RoundedCornerShape(10.dp))
+                            .border(
+                                1.dp,
+                                if (comparison.recommendedRegime == TaxRegime.IN_NEW) EmeraldGreen.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.06f),
+                                RoundedCornerShape(10.dp)
+                            )
+                            .padding(10.dp)
+                    ) {
+                        Text("New Regime", color = TextSecondary, fontSize = 11.sp)
+                        Text(fmtShort(comparison.newResult.totalTaxLiability), color = TextPrimary, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(SurfaceCard, RoundedCornerShape(10.dp))
+                            .border(
+                                1.dp,
+                                if (comparison.recommendedRegime == TaxRegime.IN_OLD) EmeraldGreen.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.06f),
+                                RoundedCornerShape(10.dp)
+                            )
+                            .padding(10.dp)
+                    ) {
+                        Text("Old Regime (80C)", color = TextSecondary, fontSize = 11.sp)
+                        Text(fmtShort(comparison.oldResult.totalTaxLiability), color = TextPrimary, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                val verdictText = if (comparison.isTie) {
+                    "Both regimes result in roughly the same tax liability for these inputs."
+                } else {
+                    "${comparison.recommendedRegime.label} saves ${fmtShort(comparison.taxSavings)} more tax for your inputs."
+                }
+                Text(verdictText, color = EmeraldGreen, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                if (!comparison.isTie && params.regime != comparison.recommendedRegime) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { viewModel.selectTaxRegime(comparison.recommendedRegime) },
+                        border = BorderStroke(1.dp, EmeraldGreen.copy(alpha = 0.6f)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("switch_recommended_regime_button")
+                    ) {
+                        Text(
+                            text = "Switch to ${comparison.recommendedRegime.label}",
+                            color = EmeraldGreen,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
         }
@@ -212,7 +341,7 @@ fun TaxCalculatorSection(
                 ) {
                     Icon(Icons.Rounded.Savings, contentDescription = null, tint = AmberGold, modifier = Modifier.size(16.dp))
                     Text(
-                        text = "India New Regime applies lower tax slabs with ₹75,000 standard deduction instead of 80C/80D.",
+                        text = "FY 2025-26 New Regime: ₹75,000 standard deduction + 87A zero-tax rebate up to ₹12L taxable (with marginal relief).",
                         color = TextSecondary,
                         fontSize = 11.sp
                     )
@@ -286,7 +415,7 @@ fun TaxCalculatorSection(
             Spacer(Modifier.height(10.dp))
 
             if (result.bracketBreakdown.isEmpty()) {
-                Text("Taxable income is $0 after deductions — no ordinary income tax due.", color = EmeraldGreen, fontSize = 12.sp)
+                Text("Taxable income is 0 after deductions — no ordinary income tax due.", color = EmeraldGreen, fontSize = 12.sp)
             } else {
                 val maxSliceTax = result.bracketBreakdown.maxOfOrNull { it.taxAmount }?.coerceAtLeast(1.0) ?: 1.0
                 result.bracketBreakdown.forEach { slice ->
@@ -325,7 +454,7 @@ fun TaxCalculatorSection(
             }
 
             Spacer(Modifier.height(10.dp))
-            TaxSummaryRow("Ordinary Income Tax", fmtShort(result.ordinaryIncomeTax), TextPrimary)
+            TaxSummaryRow("Ordinary Income Tax (After Rebate)", fmtShort(result.ordinaryIncomeTax), TextPrimary)
             TaxSummaryRow("Capital Gains Tax", fmtShort(result.capitalGainsTax), AmberGold)
             if (result.cessOrSurtax > 0.0) {
                 TaxSummaryRow("4% Health & Education Cess", fmtShort(result.cessOrSurtax), RoseCrimson)
@@ -352,6 +481,9 @@ fun TaxCalculatorSection(
         Spacer(Modifier.width(8.dp))
         Text("APPLY EFFECTIVE RATE TO FIRE TAX-DRAG", color = DeepObsidian, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.6.sp)
     }
+
+    Spacer(Modifier.height(12.dp))
+    FinancialDisclaimerFooter(testTag = "tax_disclaimer_footer")
 }
 
 @Composable

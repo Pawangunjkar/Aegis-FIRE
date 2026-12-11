@@ -27,6 +27,8 @@ import com.example.models.RetirementPlanParams
 import com.example.models.RetirementPlanResult
 import com.example.models.SipParams
 import com.example.models.SipResult
+import com.example.models.SmsLedgerSummary
+import com.example.models.SmsTransactionEntry
 import com.example.models.SwpParams
 import com.example.models.SwpResult
 import com.example.models.TaxParams
@@ -177,7 +179,9 @@ object CsvExportService {
         recurringSummary: RecurringCashflowSummary? = null,
         recurringTransactions: List<RecurringTransaction> = emptyList(),
         budgetSummary: BudgetPlanSummary? = null,
-        fiScoreSummary: FiScoreSummary? = null
+        fiScoreSummary: FiScoreSummary? = null,
+        smsEntries: List<SmsTransactionEntry> = emptyList(),
+        smsLedgerSummary: SmsLedgerSummary? = null
     ): String {
         val currency = if (isIndianCurrency) "INR" else "USD"
         val sb = StringBuilder()
@@ -544,6 +548,38 @@ object CsvExportService {
                         ach.points,
                         if (ach.isUnlocked) "Unlocked" else "Locked",
                         ach.progressLabel
+                    )
+                )
+            }
+        }
+
+        if (smsEntries.isNotEmpty() && smsLedgerSummary != null) {
+            sb.appendLine()
+            sb.appendLine(row("[SMS IMPORTED LEDGER & SOURCES]"))
+            sb.appendLine(row("Total SMS Expenses", smsLedgerSummary.totalExpenses))
+            sb.appendLine(row("Total SMS Credits", smsLedgerSummary.totalCredits))
+            sb.appendLine(row("Source", "Expenses", "Credits", "Net Flow", "Transactions"))
+            smsLedgerSummary.sourceBreakdowns.forEach { src ->
+                sb.appendLine(
+                    row(
+                        src.sourceName,
+                        src.totalExpenses,
+                        src.totalCredits,
+                        src.netFlow,
+                        src.transactionCount
+                    )
+                )
+            }
+            sb.appendLine(row("ID", "Type", "Amount", "Source", "Merchant", "Category"))
+            smsEntries.forEach { entry ->
+                sb.appendLine(
+                    row(
+                        entry.id,
+                        entry.type.label,
+                        entry.amount,
+                        entry.sourceName,
+                        entry.merchant,
+                        entry.category
                     )
                 )
             }

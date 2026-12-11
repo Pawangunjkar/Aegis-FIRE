@@ -96,12 +96,16 @@ object FireEngine {
     suspend fun runMonteCarloSimulation(
         params: FireParameters,
         startBalance: Double,
+        iterations: Int = 1000,
+        returnVolatility: Double = 0.15,
+        inflationVolatility: Double = 0.0,
         random: Random = Random.Default
     ): MonteCarloResult = withContext(Dispatchers.Default) {
-        val iterations = 1000
+        val safeIterations = iterations.coerceIn(100, 10_000)
         val years = 40
         val mu = params.expectedReturn
-        val sigma = 0.15
+        val sigma = returnVolatility.coerceIn(0.01, 0.50)
+        val infSigma = inflationVolatility.coerceIn(0.0, 0.15)
         val nYears = (params.targetAge - params.currentAge).coerceAtLeast(0)
 
         val eRet = params.monthlyExpense * 12.0 * (1.0 + params.inflationRate).pow(nYears.toDouble())
@@ -109,10 +113,11 @@ object FireEngine {
         var success30 = 0
         var success40 = 0
 
-        val allPaths = Array(iterations) { DoubleArray(years + 1) }
+        val allPaths = Array(safeIterations) { DoubleArray(years + 1) }
 
-        for (iter in 0 until iterations) {
+        for (iter in 0 until safeIterations) {
             var wt = startBalance
+            var inflationMultiplier = 1.0
             allPaths[iter][0] = wt
             for (t in 1..years) {
                 val u1 = random.nextDouble().coerceIn(1e-9, 1.0)
@@ -120,26 +125,36 @@ object FireEngine {
                 val z = sqrt(-2.0 * ln(u1)) * cos(2.0 * Math.PI * u2)
                 val rt = mu + sigma * z
 
-                wt = (wt * (1.0 + rt) - eRet * (1.0 + params.inflationRate).pow(t.toDouble())).coerceAtLeast(0.0)
+                val annualInflation = if (infSigma > 0.0) {
+                    val v1 = random.nextDouble().coerceIn(1e-9, 1.0)
+                    val v2 = random.nextDouble()
+                    val zInf = sqrt(-2.0 * ln(v1)) * cos(2.0 * Math.PI * v2)
+                    (params.inflationRate + infSigma * zInf).coerceIn(-0.02, 0.25)
+                } else {
+                    params.inflationRate
+                }
+                inflationMultiplier *= (1.0 + annualInflation)
+
+                wt = (wt * (1.0 + rt) - eRet * inflationMultiplier).coerceAtLeast(0.0)
                 allPaths[iter][t] = wt
             }
             if (allPaths[iter][30] > 0.0) success30++
             if (allPaths[iter][40] > 0.0) success40++
         }
 
-        val longevity30 = (success30.toDouble() / iterations) * 100.0
-        val longevity40 = (success40.toDouble() / iterations) * 100.0
+        val longevity30 = (success30.toDouble() / safeIterations) * 100.0
+        val longevity40 = (success40.toDouble() / safeIterations) * 100.0
 
         val p10 = DoubleArray(years + 1)
         val p50 = DoubleArray(years + 1)
         val p90 = DoubleArray(years + 1)
 
         for (t in 0..years) {
-            val sortedAtT = DoubleArray(iterations) { allPaths[it][t] }
+            val sortedAtT = DoubleArray(safeIterations) { allPaths[it][t] }
             sortedAtT.sort()
-            p10[t] = sortedAtT[(iterations * 0.10).toInt()]
-            p50[t] = sortedAtT[(iterations * 0.50).toInt()]
-            p90[t] = sortedAtT[(iterations * 0.90).toInt()]
+            p10[t] = sortedAtT[(safeIterations * 0.10).toInt()]
+            p50[t] = sortedAtT[(safeIterations * 0.50).toInt()]
+            p90[t] = sortedAtT[(safeIterations * 0.90).toInt()]
         }
 
         MonteCarloResult(
@@ -147,7 +162,8 @@ object FireEngine {
             longevity40Probability = longevity40,
             percentile10 = p10.toList(),
             percentile50 = p50.toList(),
-            percentile90 = p90.toList()
+            percentile90 = p90.toList(),
+            simulationCount = safeIterations
         )
     }
 }

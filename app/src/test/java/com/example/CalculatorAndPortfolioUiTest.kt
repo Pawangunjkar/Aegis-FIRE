@@ -1,7 +1,9 @@
 package com.example
 
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -43,15 +45,15 @@ class CalculatorAndPortfolioUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("MATURITY VALUE").assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("calc_mode_swp").performClick()
+        composeTestRule.onNodeWithTag("calc_mode_swp").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("TOTAL WITHDRAWN").assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("calc_mode_fd_bonds").performClick()
+        composeTestRule.onNodeWithTag("calc_mode_fd_bonds").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("POST-TAX MATURITY").assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("calc_mode_goal").performClick()
+        composeTestRule.onNodeWithTag("calc_mode_goal").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("REQUIRED MONTHLY SIP").assertIsDisplayed()
 
@@ -257,7 +259,7 @@ class CalculatorAndPortfolioUiTest {
     }
 
     @Test
-    fun `pro upgrade dialog displays 3_99 lifetime pricing and unlocks pro portfolio analytics`() {
+    fun `pro upgrade dialog leads with Pro features, omits email, and unlocks pro portfolio analytics`() {
         val vm = FireViewModel()
         composeTestRule.setContent {
             AegisFireTheme {
@@ -275,6 +277,10 @@ class CalculatorAndPortfolioUiTest {
         }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Upgrade to Aegis Pro").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Unlimited Scenarios & Side-by-Side Compare").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("No Ads — Forever").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("purchase_pro_confirm_button").assertIsDisplayed().assert(hasText("Unlock Pro"))
+        composeTestRule.onNodeWithText("pawangunjkar@gmail.com", substring = true).assertDoesNotExist()
         composeTestRule.onNodeWithTag("restore_pro_purchase_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("purchase_pro_confirm_button").performClick()
         composeTestRule.waitForIdle()
@@ -413,18 +419,30 @@ class CalculatorAndPortfolioUiTest {
     }
 
     @Test
-    fun `privacy policy screen states offline first, zero data collection, author contact info, and navigates back`() {
+    fun `privacy policy screen accurately discloses device storage, AdMob SDK, Pro purchases, effective date, and ad choices`() {
         var backCalled = false
+        var privacyOptionsOpened = false
         composeTestRule.setContent {
             AegisFireTheme {
-                PrivacyPolicyScreen(onBack = { backCalled = true })
+                PrivacyPolicyScreen(
+                    onBack = { backCalled = true },
+                    isPrivacyOptionsRequired = true,
+                    onOpenPrivacyOptions = { privacyOptionsOpened = true }
+                )
             }
         }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("privacy_policy_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Offline-First & Zero Data Collection").assertIsDisplayed()
-        composeTestRule.onNodeWithText("1. Offline-First Financial Engine").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("2. Zero Personal or Financial Data Collection").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("On-Device Financial Planning & Ad Disclosures").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Effective Date:", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("1. Financial Data Stays on Your Device").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("2. Advertising in the Free Version (Google AdMob)").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("admob_partner_sites_link").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("3. In-App Purchases & Aegis Pro").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("privacy_screen_ad_choices_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(true, privacyOptionsOpened)
+
         composeTestRule.onNodeWithText("Author: Pawan Gunjkar").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Email: pawangunjkar@gmail.com").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("privacy_contact_email_button").performScrollTo().assertIsDisplayed()
@@ -432,5 +450,96 @@ class CalculatorAndPortfolioUiTest {
         composeTestRule.onNodeWithTag("privacy_policy_back_button").performClick()
         composeTestRule.waitForIdle()
         assertEquals(true, backCalled)
+    }
+
+    @Test
+    fun `budget planner opens SMS import dialog, parses sample alerts, and displays source breakdown`() {
+        val vm = FireViewModel()
+        composeTestRule.setContent {
+            AegisFireTheme {
+                CalculatorsTab(viewModel = vm)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("calc_mode_budget").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("sms_ledger_card").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("open_sms_import_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Import Bank & UPI SMS").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("sms_load_sample_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("DETECTED TRANSACTIONS (3)").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("sms_import_confirm_button").performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(3, vm.smsEntries.value.size)
+        assertEquals(1_250.0, vm.budgetSummary.value.smsCreditsIncluded, 0.01)
+        composeTestRule.onNodeWithText("SOURCE BREAKDOWN (2)").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `india calculators render Step-Up SIP, PPF editable rate, EPF, and Tax rules badge with disclaimer`() {
+        val vm = FireViewModel()
+        composeTestRule.setContent {
+            AegisFireTheme {
+                CalculatorsTab(viewModel = vm)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("calc_mode_step_up_sip").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("STEP-UP MATURITY").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("calc_mode_ppf").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("PPF MATURITY (EEE)").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("ppf_rate_input").performScrollTo().performTextReplacement("7.50")
+        composeTestRule.waitForIdle()
+        assertEquals(0.075, vm.ppfParams.value.annualInterestRate, 0.0005)
+
+        composeTestRule.onNodeWithText("SAVINGS & INVESTMENT SUITE").performScrollTo()
+        composeTestRule.onNodeWithTag("calc_mode_epf").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("epf_rate_input").performScrollTo().performTextReplacement("8.50")
+        composeTestRule.waitForIdle()
+        assertEquals(0.085, vm.epfParams.value.epfInterestRate, 0.0005)
+
+        composeTestRule.onNodeWithText("SAVINGS & INVESTMENT SUITE").performScrollTo()
+        composeTestRule.onNodeWithTag("calc_mode_tax").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("tax_year_rules_badge").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("tax_regime_in_new").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Rules: FY 2025-26").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("old_vs_new_comparison_card").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("tax_disclaimer_footer").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `fire planner renders disclaimer footer and one-time disclaimer dialog dismisses`() {
+        val vm = FireViewModel()
+        var dismissed = false
+        composeTestRule.setContent {
+            AegisFireTheme {
+                FirePlannerTab(
+                    viewModel = vm,
+                    isAdLoading = false,
+                    onRunMonteCarlo = {},
+                    onExportPdf = {}
+                )
+                com.example.ui.components.FinancialDisclaimerDialog(onDismiss = { dismissed = true })
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("dismiss_disclaimer_dialog_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(true, dismissed)
+        composeTestRule.onNodeWithTag("fire_disclaimer_footer").performScrollTo().assertIsDisplayed()
     }
 }

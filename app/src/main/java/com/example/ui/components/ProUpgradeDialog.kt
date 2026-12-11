@@ -58,6 +58,14 @@ fun ProUpgradeDialog(
     onRestoreClick: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val hasPrice = proState.formattedPrice.isNotBlank()
+    val subtitleText = when {
+        proState.isProUnlocked -> "Lifetime Pro license verified"
+        hasPrice -> "One-time purchase • ${proState.formattedPrice} forever"
+        else -> "One-time Pro unlock • No subscription"
+    }
+    val ctaLabel = if (hasPrice) "Unlock Pro • ${proState.formattedPrice}" else "Unlock Pro"
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = SurfaceElevated,
@@ -80,7 +88,7 @@ fun ProUpgradeDialog(
                         fontSize = 18.sp
                     )
                     Text(
-                        text = if (proState.isProUnlocked) "Lifetime license verified" else "One-time purchase • ${proState.formattedPrice} forever",
+                        text = subtitleText,
                         color = AmberGold,
                         fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace
@@ -94,15 +102,31 @@ fun ProUpgradeDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Pay once, keep forever — no subscriptions. Keep full access to every calculator while unlocking Pro privileges:",
+                    text = "Pay once, keep forever — no subscriptions. Unlock pro planning workflows plus an ad-free workspace:",
                     color = TextSecondary,
                     fontSize = 12.sp
                 )
 
-                ProFeatureItem("100% Ad-Free Experience", "Removes banner, interstitial, and rewarded ad waits permanently.")
-                ProFeatureItem("Instant Monte Carlo & PDF Exports", "Run 1,000-path stress tests and share PDF roadmaps without interruptions.")
-                ProFeatureItem("Portfolio Efficiency & Dividend Estimator", "Pro risk-adjusted return score and estimated annual dividend yield.")
-                ProFeatureItem("Cashflow Surplus Auto-Sweep", "Allocate 50% of net monthly cashflow surplus directly into debt elimination.")
+                ProFeatureItem(
+                    "Unlimited Scenarios & Side-by-Side Compare",
+                    "Save unlimited FIRE plans and compare up to 3 scenarios head-to-head."
+                )
+                ProFeatureItem(
+                    "Offline JSON Backup & Restore",
+                    "Export all data to a local JSON file and restore anytime via the system file picker."
+                )
+                ProFeatureItem(
+                    "Advanced 5,000-Path Monte Carlo",
+                    "Customize 1,000 / 5,000 simulations plus return & inflation volatility."
+                )
+                ProFeatureItem(
+                    "Pro Portfolio Analytics & Cashflow Sweep",
+                    "Risk-adjusted scoring, dividend estimator, and 50% cashflow debt sweep."
+                )
+                ProFeatureItem(
+                    "No Ads — Forever",
+                    "Removes banners, interstitials, and rewarded ad prompts permanently."
+                )
 
                 if (proState.isPurchasePending) {
                     Text(
@@ -111,12 +135,6 @@ fun ProUpgradeDialog(
                         fontSize = 11.sp
                     )
                 }
-
-                Text(
-                    text = "Crafted by Pawan Gunjkar • pawangunjkar@gmail.com",
-                    color = TextMuted,
-                    fontSize = 10.sp
-                )
             }
         },
         confirmButton = {
@@ -132,7 +150,7 @@ fun ProUpgradeDialog(
                 ) {
                     Icon(Icons.Rounded.LockOpen, contentDescription = null, tint = DeepObsidian, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Unlock Forever • ${proState.formattedPrice}", color = DeepObsidian, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(ctaLabel, color = DeepObsidian, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             } else {
                 Button(
@@ -187,6 +205,7 @@ fun ProUnlockBannerCard(
     onUpgradeClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val headerLabel = if (proPriceLabel.isNotBlank()) "AEGIS PRO • ONE-TIME $proPriceLabel" else "AEGIS PRO • ONE-TIME UNLOCK"
     Card(
         colors = CardDefaults.cardColors(containerColor = SurfaceElevated),
         shape = RoundedCornerShape(16.dp),
@@ -207,9 +226,13 @@ fun ProUnlockBannerCard(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("AEGIS PRO • ONE-TIME $proPriceLabel", color = AmberGold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Text(headerLabel, color = AmberGold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Spacer(Modifier.height(3.dp))
-                Text("Go ad-free, unlock Pro portfolio analytics & instant exports forever.", color = TextSecondary, fontSize = 11.sp)
+                Text(
+                    "Unlimited scenarios, side-by-side compare, JSON backups, 5,000-run MC & no ads.",
+                    color = TextSecondary,
+                    fontSize = 11.sp
+                )
             }
             Spacer(Modifier.width(10.dp))
             OutlinedButton(
@@ -221,7 +244,12 @@ fun ProUnlockBannerCard(
                     .testTag("pro_banner_upgrade_button")
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text("Upgrade", color = AmberGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (proPriceLabel.isNotBlank()) "Pro $proPriceLabel" else "Unlock Pro",
+                        color = AmberGold,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }

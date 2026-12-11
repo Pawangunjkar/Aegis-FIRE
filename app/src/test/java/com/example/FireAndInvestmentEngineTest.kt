@@ -37,7 +37,17 @@ import com.example.services.InAppReviewService
 import com.example.services.InvestmentEngine
 import com.example.services.RecurringTransactionEngine
 import com.example.services.RetirementEngine
+import com.example.services.SmsTransactionParser
 import com.example.services.TaxEngine
+import com.example.models.EpfParams
+import com.example.models.PpfParams
+import com.example.models.SmsTransactionType
+import com.example.services.AdMobService
+import com.example.services.BackupValidationResult
+import com.example.services.BillingManager
+import com.example.services.JsonBackupService
+import com.example.services.TaxYearConstants
+import com.android.billingclient.api.BillingClient
 import com.google.android.play.core.review.testing.FakeReviewManager
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -52,6 +62,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import java.io.File
+import java.util.Locale
 import kotlin.random.Random
 
 @RunWith(RobolectricTestRunner::class)
@@ -422,13 +433,13 @@ class FireAndInvestmentEngineTest {
                 longTermGains = true
             )
         )
-        // Taxable ordinary income = 120,000 - 14,600 - 24,000 = 81,400 -> 22% marginal bracket
-        assertEquals(14_600.0, result.standardDeductionUsed, 0.01)
+        // Taxable ordinary income = 120,000 - 16,100 (TY 2026) - 24,000 = 79,900 -> 22% marginal bracket
+        assertEquals(TaxYearConstants.US_SINGLE_STANDARD_DEDUCTION, result.standardDeductionUsed, 0.01)
         assertEquals(24_000.0, result.investmentDeductionsUsed, 0.01)
-        assertEquals(81_400.0, result.taxableIncome, 0.01)
+        assertEquals(79_900.0, result.taxableIncome, 0.01)
         assertEquals(0.22, result.marginalBracketRate, 0.001)
         assertTrue(result.taxSavedFromDeductions > 5_000.0)
-        // Combined 81,400 + 10,000 is between $47,025 and $518,900 -> 15% LTCG = $1,500
+        // Combined 79,900 + 10,000 is between $49,450 and $545,500 -> 15% LTCG = $1,500
         assertEquals(1_500.0, result.capitalGainsTax, 0.01)
         assertEquals(130_000.0 - result.totalTaxLiability, result.netTakeHomeIncome, 0.01)
     }
@@ -780,5 +791,387 @@ class FireAndInvestmentEngineTest {
         reloaded.initPortfolioAndProfiles(activity)
         reloaded.updateParameters(reloaded.parameters.value.copy(currentSavings = 5_000_000.0))
         assertNull(reloaded.pendingInAppReviewMilestone.value)
+    }
+
+    @Test
+    fun `sms parser extracts expenses, credits, and bank sources offline, fulfills budget, and reverts cleanly`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        val indianBulk = SmsTransactionParser.sampleMessages(isIndianCurrency = true)
+        val parsedIn = SmsTransactionParser.parseBulkMessages(indianBulk)
+        assertEquals(3, parsedIn.size)
+
+        // First: HDFC Bank A/c XX4521 expense at Swiggy Instamart -> Food & Dining
+        val swiggy = parsedIn[0]
+        assertEquals(SmsTransactionType.EXPENSE, swiggy.type)
+        assertEquals(840.0, swiggy.amount, 0.01)
+        assertEquals("HDFC Bank ••4521", swiggy.sourceName)
+        assertEquals("Food & Dining", swiggy.suggestedCategory)
+
+        // Second: ICICI Credit Card XX8812 expense at Utilities (must not misclassify "Credit Card" as Credit)
+        val icici = parsedIn[1]
+        assertEquals(SmsTransactionType.EXPENSE, icici.type)
+        assertEquals(2_150.0, icici.amount, 0.01)
+        assertEquals("ICICI Bank Card ••8812", icici.sourceName)
+        assertEquals("Utilities", icici.suggestedCategory)
+
+        // Third: HDFC Bank A/c XX4521 credit deposit
+        val hdfcCredit = parsedIn[2]
+        assertEquals(SmsTransactionType.CREDIT, hdfcCredit.type)
+        assertEquals(15_000.0, hdfcCredit.amount, 0.01)
+        assertEquals("HDFC Bank ••4521", hdfcCredit.sourceName)
+
+        // ViewModel import updates budget manual spending, monthly income credits, and source breakdown
+        val vm = FireViewModel()
+        val initialIncome = vm.budgetSummary.value.monthlyIncome
+        val initialFoodSpend = vm.budgetCategories.value
+            .first { it.name == "Food & Dining" }.manualSpending
+
+        val usBulk = SmsTransactionParser.sampleMessages(isIndianCurrency = false)
+        val usDrafts = vm.parseSmsInput(usBulk)
+        assertEquals(3, usDrafts.size)
+
+        val importedCount = vm.importParsedSmsDrafts(context, usDrafts)
+        assertEquals(3, importedCount)
+
+        // Food & Dining increased by Trader Joe's $64.50
+        val updatedFoodSpend = vm.budgetCategories.value
+            .first { it.name == "Food & Dining" }.manualSpending
+        assertEquals(initialFoodSpend + 64.50, updatedFoodSpend, 0.01)
+
+        // Utilities increased by ConEd $129.00, and Monthly Income increased by Chase Checking $1,250.00
+        assertEquals(1_250.0, vm.budgetSummary.value.smsCreditsIncluded, 0.01)
+        assertEquals(initialIncome + 1_250.0, vm.budgetSummary.value.monthlyIncome, 0.01)
+
+        // Verify per-source breakdown & duplicate prevention
+        val ledger = vm.smsLedgerSummary.value
+        assertEquals(3, ledger.entryCount)
+        assertEquals(193.50, ledger.totalExpenses, 0.01)
+        assertEquals(1_250.0, ledger.totalCredits, 0.01)
+        assertTrue(ledger.sourceBreakdowns.any { it.sourceName == "American Express ••8812" && it.totalExpenses == 129.0 })
+
+        val duplicateCheck = vm.parseSmsInput(usBulk)
+        assertTrue(duplicateCheck.all { it.isDuplicate })
+        assertEquals(0, vm.importParsedSmsDrafts(context, duplicateCheck))
+
+        // Persistence & CSV export
+        val reloaded = FireViewModel()
+        reloaded.initPortfolioAndProfiles(context)
+        assertEquals(3, reloaded.smsEntries.value.size)
+        assertEquals(1_250.0, reloaded.budgetSummary.value.smsCreditsIncluded, 0.01)
+        val csv = reloaded.generateCsvContent(CsvExportScope.PROJECTIONS)
+        assertTrue(csv.contains("[SMS IMPORTED LEDGER & SOURCES]"))
+        assertTrue(csv.contains("American Express ••8812"))
+
+        // Reverting an expense restores category manualSpending cleanly
+        val expenseEntry = reloaded.smsEntries.value.first { it.type == SmsTransactionType.EXPENSE && it.category == "Food & Dining" }
+        reloaded.removeSmsEntry(context, expenseEntry.id)
+        assertEquals(initialFoodSpend, reloaded.budgetCategories.value.first { it.name == "Food & Dining" }.manualSpending, 0.01)
+    }
+
+    @Test
+    fun `india new regime fy 2025-26 applies 12L rebate, marginal relief at 12_1L, and updated slabs at 25L plus cess`() {
+        // 1) ₹12,00,000 taxable -> ₹0 tax via Section 87A rebate up to ₹60,000
+        val at12L = TaxEngine.calculateTax(
+            TaxParams(
+                regime = TaxRegime.IN_NEW,
+                annualIncome = 1_200_000.0,
+                applyStandardDeduction = false,
+                realizedCapitalGains = 0.0
+            )
+        )
+        assertEquals(1_200_000.0, at12L.taxableIncome, 0.01)
+        assertEquals(0.0, at12L.ordinaryIncomeTax, 0.01)
+        assertEquals(0.0, at12L.totalTaxLiability, 0.01)
+
+        // With ₹75,000 standard deduction on ₹12,75,000 gross -> also ₹12L taxable -> ₹0 total tax
+        val at1275Gross = TaxEngine.calculateTax(
+            TaxParams(
+                regime = TaxRegime.IN_NEW,
+                annualIncome = 1_275_000.0,
+                applyStandardDeduction = true,
+                realizedCapitalGains = 0.0
+            )
+        )
+        assertEquals(1_200_000.0, at1275Gross.taxableIncome, 0.01)
+        assertEquals(0.0, at1275Gross.totalTaxLiability, 0.01)
+
+        // 2) ₹12,10,000 taxable -> ordinary tax capped by marginal relief at ₹10,000 + 4% cess = ₹10,400
+        val at1210L = TaxEngine.calculateTax(
+            TaxParams(
+                regime = TaxRegime.IN_NEW,
+                annualIncome = 1_210_000.0,
+                applyStandardDeduction = false,
+                realizedCapitalGains = 0.0
+            )
+        )
+        assertEquals(1_210_000.0, at1210L.taxableIncome, 0.01)
+        assertEquals(10_000.0, at1210L.ordinaryIncomeTax, 0.01)
+        assertEquals(400.0, at1210L.cessOrSurtax, 0.01)
+        assertEquals(10_400.0, at1210L.totalTaxLiability, 0.01)
+
+        // 3) ₹25,00,000 taxable -> slabs (0 + 20k + 40k + 60k + 80k + 100k + 30k = ₹3,30,000) + 4% cess (₹13,200) = ₹3,43,200
+        val at25L = TaxEngine.calculateTax(
+            TaxParams(
+                regime = TaxRegime.IN_NEW,
+                annualIncome = 2_500_000.0,
+                applyStandardDeduction = false,
+                realizedCapitalGains = 0.0
+            )
+        )
+        assertEquals(2_500_000.0, at25L.taxableIncome, 0.01)
+        assertEquals(330_000.0, at25L.ordinaryIncomeTax, 0.01)
+        assertEquals(13_200.0, at25L.cessOrSurtax, 0.01)
+        assertEquals(343_200.0, at25L.totalTaxLiability, 0.01)
+
+        // 4) Old vs New comparison highlights higher savings accurately
+        val comparison = TaxEngine.compareIndianRegimes(
+            TaxParams(
+                regime = TaxRegime.IN_OLD,
+                annualIncome = 1_250_000.0,
+                retirementDeduction = 150_000.0,
+                additionalInvestmentDeduction = 50_000.0,
+                applyStandardDeduction = true,
+                realizedCapitalGains = 0.0
+            )
+        )
+        assertEquals(TaxRegime.IN_NEW, comparison.recommendedRegime)
+        assertTrue(comparison.taxSavings > 50_000.0)
+    }
+
+    @Test
+    fun `billing outcome evaluator only clears Pro on authoritative OK without purchase and avoids hardcoded 3_99`() {
+        assertEquals("", BillingManager.DEFAULT_PRICE_LABEL)
+
+        val purchased = BillingManager.evaluateQueryPurchasesOutcome(
+            responseCode = BillingClient.BillingResponseCode.OK,
+            hasPurchasedPro = true,
+            hasPendingPro = false,
+            notifyIfNotFound = true
+        )
+        assertEquals(true, purchased.first)
+        assertFalse(purchased.second)
+
+        val notOwnedOk = BillingManager.evaluateQueryPurchasesOutcome(
+            responseCode = BillingClient.BillingResponseCode.OK,
+            hasPurchasedPro = false,
+            hasPendingPro = false,
+            notifyIfNotFound = true
+        )
+        assertEquals(false, notOwnedOk.first)
+        assertFalse(notOwnedOk.third?.contains("3.99") == true)
+
+        val pendingOk = BillingManager.evaluateQueryPurchasesOutcome(
+            responseCode = BillingClient.BillingResponseCode.OK,
+            hasPurchasedPro = false,
+            hasPendingPro = true,
+            notifyIfNotFound = false
+        )
+        assertNull(pendingOk.first)
+        assertTrue(pendingOk.second)
+
+        // Network / service unavailable must return null (do NOT clear cached Pro=true)
+        val networkError = BillingManager.evaluateQueryPurchasesOutcome(
+            responseCode = BillingClient.BillingResponseCode.SERVICE_UNAVAILABLE,
+            hasPurchasedPro = false,
+            hasPendingPro = false,
+            notifyIfNotFound = true
+        )
+        assertNull(networkError.first)
+        assertFalse(networkError.third?.contains("3.99") == true)
+    }
+
+    @Test
+    fun `admob service enforces debug test ids, 3-launch grace period, 4-minute cooldown, and 1-per-session cap`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertEquals("ca-app-pub-3940256099942544~3347511713", BuildConfig.ADMOB_APP_ID)
+        assertEquals("ca-app-pub-3940256099942544/6300978111", BuildConfig.ADMOB_BANNER_ID)
+        assertEquals("ca-app-pub-3940256099942544/1033173712", BuildConfig.ADMOB_INTERSTITIAL_ID)
+        assertEquals("ca-app-pub-3940256099942544/5224354917", BuildConfig.ADMOB_REWARDED_ID)
+
+        AdMobService.resetForTest(context)
+        try {
+            // Launches 1, 2, 3 must NOT allow interstitials
+            for (launch in 1..3) {
+                AdMobService.resetForTest(context = null)
+                val prefs = context.getSharedPreferences("AegisAdPrefs", Context.MODE_PRIVATE)
+                prefs.edit().putInt("app_launch_count", launch).apply()
+                assertFalse(
+                    AdMobService.canShowSessionInterstitial(
+                        context = context,
+                        isPro = false,
+                        canRequestAds = true,
+                        hasViewedResults = true
+                    )
+                )
+            }
+
+            // Launch 4 allows interstitial ONLY when free + consented + results viewed + cooldown elapsed
+            val prefs = context.getSharedPreferences("AegisAdPrefs", Context.MODE_PRIVATE)
+            prefs.edit().putInt("app_launch_count", 4).apply()
+            assertTrue(
+                AdMobService.canShowSessionInterstitial(
+                    context = context,
+                    isPro = false,
+                    canRequestAds = true,
+                    hasViewedResults = true,
+                    nowMs = 1_000_000L
+                )
+            )
+            assertFalse(
+                AdMobService.canShowSessionInterstitial(
+                    context = context,
+                    isPro = true,
+                    canRequestAds = true,
+                    hasViewedResults = true,
+                    nowMs = 1_000_000L
+                )
+            )
+            assertFalse(
+                AdMobService.canShowSessionInterstitial(
+                    context = context,
+                    isPro = false,
+                    canRequestAds = false,
+                    hasViewedResults = true,
+                    nowMs = 1_000_000L
+                )
+            )
+            assertFalse(
+                AdMobService.canShowSessionInterstitial(
+                    context = context,
+                    isPro = false,
+                    canRequestAds = true,
+                    hasViewedResults = false,
+                    nowMs = 1_000_000L
+                )
+            )
+
+            // 4-minute (240s) cooldown block
+            prefs.edit().putLong("last_interstitial_time_ms", 900_000L).apply()
+            assertFalse(
+                AdMobService.canShowSessionInterstitial(
+                    context = context,
+                    isPro = false,
+                    canRequestAds = true,
+                    hasViewedResults = true,
+                    nowMs = 1_000_000L
+                )
+            )
+            assertTrue(
+                AdMobService.canShowSessionInterstitial(
+                    context = context,
+                    isPro = false,
+                    canRequestAds = true,
+                    hasViewedResults = true,
+                    nowMs = 900_000L + 240_001L
+                )
+            )
+
+            // Session shown blocks further interstitials in the same session
+            AdMobService.resetForTest(context = null, sessionShown = true)
+            assertFalse(
+                AdMobService.canShowSessionInterstitial(
+                    context = context,
+                    isPro = false,
+                    canRequestAds = true,
+                    hasViewedResults = true,
+                    nowMs = 900_000L + 300_000L
+                )
+            )
+        } finally {
+            AdMobService.resetForTest(context)
+        }
+    }
+
+    @Test
+    fun `pro features enforce free 2-scenario limit, unlimited Pro compare, 5000-run MC, and JSON backup restore`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = FireViewModel()
+
+        // Free tier allows up to 2 scenarios; 3rd refuses & triggers daily smart paywall
+        assertTrue(vm.saveProfile(context, "Scenario One"))
+        assertTrue(vm.saveProfile(context, "Scenario Two"))
+        assertFalse(vm.saveProfile(context, "Scenario Three"))
+        assertTrue(vm.shouldShowSmartPaywall.value)
+
+        // Pro unlocks unlimited scenarios + side-by-side comparison + 5000-path MC
+        vm.setProUnlockedForTest(true)
+        assertTrue(vm.saveProfile(context, "Scenario Three"))
+        assertEquals(3, vm.getSavedProfiles(context).size)
+
+        val comparisons = vm.compareSavedScenarios(context)
+        assertEquals(3, comparisons.size)
+        assertEquals("Scenario One", comparisons.first().name)
+
+        val mc5000 = FireEngine.runMonteCarloSimulation(
+            params = vm.parameters.value,
+            startBalance = 1_500_000.0,
+            iterations = 5000,
+            returnVolatility = 0.18,
+            inflationVolatility = 0.02,
+            random = Random(7)
+        )
+        assertEquals(5000, mc5000.simulationCount)
+
+        // JSON backup serialization, validation, malformed rejection & restore round-trip
+        vm.updateParameters(vm.parameters.value.copy(targetAge = 55))
+        val backupJson = vm.exportFullBackupJson(context)
+        val valid = JsonBackupService.parseAndValidateBackup(backupJson)
+        assertTrue(valid is BackupValidationResult.Valid)
+
+        val invalid = JsonBackupService.parseAndValidateBackup("{bad json")
+        assertTrue(invalid is BackupValidationResult.Invalid)
+
+        val restoredVm = FireViewModel()
+        restoredVm.restoreFromBackup(context, (valid as BackupValidationResult.Valid).backup)
+        assertEquals(55, restoredVm.parameters.value.targetAge)
+        assertEquals(3, restoredVm.getSavedProfiles(context).size)
+    }
+
+    @Test
+    fun `india locale auto-defaults INR and IN_NEW regime and computes StepUp SIP, PPF, and EPF accurately`() {
+        val previousLocale = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale("en", "IN"))
+            val inVm = FireViewModel()
+            assertTrue(inVm.isIndianCurrency.value)
+            assertEquals(TaxRegime.IN_NEW, inVm.taxParams.value.regime)
+        } finally {
+            Locale.setDefault(previousLocale)
+        }
+
+        val sipComp = InvestmentEngine.calculateStepUpComparison(
+            com.example.models.SipParams(
+                lumpsum = 0.0,
+                monthlySip = 10_000.0,
+                annualStepUpRate = 0.10,
+                expectedReturn = 0.12,
+                years = 15,
+                inflationRate = 0.06
+            )
+        )
+        assertTrue(sipComp.stepUpResult.maturityValue > sipComp.flatResult.maturityValue)
+        assertTrue(sipComp.extraCorpusGenerated > 0.0)
+        assertTrue(sipComp.multiplierVsFlat > 1.5)
+
+        val ppf = InvestmentEngine.calculatePpf(PpfParams(yearlyContribution = 150_000.0, annualInterestRate = 0.071, tenureYears = 15))
+        assertEquals(15 * 150_000.0, ppf.totalInvested, 0.01)
+        assertEquals(16, ppf.timeline.size)
+        assertTrue(ppf.maturityValue > 4_000_000.0)
+
+        val epf = InvestmentEngine.calculateEpf(
+            EpfParams(
+                currentAge = 28,
+                retirementAge = 58,
+                currentEpfBalance = 250_000.0,
+                monthlyBasicDa = 60_000.0,
+                annualSalaryIncrement = 0.07,
+                epfInterestRate = 0.0825
+            )
+        )
+        assertEquals(30, epf.yearsToRetirement)
+        assertEquals(31, epf.timeline.size)
+        assertTrue(epf.maturityCorpus > epf.totalEmployeeContribution + epf.totalEmployerContribution)
+        assertTrue(epf.totalInterestEarned > 0.0)
     }
 }

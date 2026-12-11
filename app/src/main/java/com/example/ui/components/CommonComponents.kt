@@ -487,3 +487,58 @@ fun AdMobBanner(modifier: Modifier = Modifier) {
         )
     }
 }
+
+@Composable
+fun FinancialDisclaimerFooter(
+    testTag: String = "financial_disclaimer_footer",
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = "For education and planning only. Not financial, investment or tax advice. Tax rules change — verify with a qualified professional.",
+        color = TextMuted,
+        fontSize = 11.sp,
+        lineHeight = 16.sp,
+        modifier = modifier
+            .fillMaxWidth()
+            .background(SurfaceCard.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag(testTag)
+    )
+}
+
+@Composable
+fun FinancialDisclaimerDialog(
+    onDismiss: () -> Unit
+) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = com.example.ui.theme.SurfaceElevated,
+        title = {
+            Text(
+                text = "Educational Planning Disclaimer",
+                color = TextPrimary,
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp
+            )
+        },
+        text = {
+            Text(
+                text = "For education and planning only. Not financial, investment or tax advice. Tax rules change — verify with a qualified professional.",
+                color = TextSecondary,
+                fontSize = 13.sp,
+                lineHeight = 20.sp
+            )
+        },
+        confirmButton = {
+            androidx.compose.material3.Button(
+                onClick = onDismiss,
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.testTag("dismiss_disclaimer_dialog_button")
+            ) {
+                Text("I Understand", color = DeepObsidian, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
+}

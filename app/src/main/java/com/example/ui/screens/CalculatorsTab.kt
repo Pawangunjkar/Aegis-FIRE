@@ -105,6 +105,9 @@ fun CalculatorsTab(
 
         when (mode) {
             CalculatorMode.SIP -> SipCalculatorSection(viewModel, isIndian)
+            CalculatorMode.STEP_UP_SIP -> StepUpSipCalculatorSection(viewModel, isIndian)
+            CalculatorMode.PPF -> PpfCalculatorSection(viewModel)
+            CalculatorMode.EPF -> EpfCalculatorSection(viewModel)
             CalculatorMode.SWP -> SwpCalculatorSection(viewModel, isIndian)
             CalculatorMode.FD_BONDS -> FdCalculatorSection(viewModel, isIndian)
             CalculatorMode.GOAL -> GoalCalculatorSection(viewModel, isIndian)

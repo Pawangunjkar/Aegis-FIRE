@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,9 +13,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,21 +28,28 @@ import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.PieChart
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PieChart
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -47,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -69,14 +80,20 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.models.AppTab
+import com.example.models.CalculatorMode
 import com.example.providers.FireViewModel
 import com.example.services.AdMobService
+import com.example.services.ConsentManager
 import com.example.services.InAppReviewService
 import com.example.services.PdfExportService
 import com.example.ui.components.AdMobBanner
+import com.example.ui.components.FinancialDisclaimerDialog
 import com.example.ui.components.ProUpgradeDialog
 import com.example.ui.screens.CalculatorsTab
 import com.example.ui.screens.FirePlannerTab
@@ -87,16 +104,28 @@ import com.example.ui.theme.AmberGold
 import com.example.ui.theme.DeepObsidian
 import com.example.ui.theme.EmeraldGreen
 import com.example.ui.theme.SurfaceCard
+import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private enum class PendingRewardedAction {
+    MONTE_CARLO,
+    PRINT_PDF,
+    SHARE_PDF
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(viewModel: FireViewModel = viewModel()) {
+fun HomeScreen(
+    viewModel: FireViewModel = viewModel(),
+    sharedSmsText: String? = null,
+    onSharedSmsConsumed: () -> Unit = {}
+) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -111,15 +140,77 @@ fun HomeScreen(viewModel: FireViewModel = viewModel()) {
     val recentUnlock by viewModel.recentAchievementUnlock.collectAsState()
     val pendingReviewMilestone by viewModel.pendingInAppReviewMilestone.collectAsState()
     val showPrivacyPolicy by viewModel.showPrivacyPolicy.collectAsState()
+    val showFirstLaunchDisclaimer by viewModel.showFirstLaunchDisclaimer.collectAsState()
+    val shouldShowSmartPaywall by viewModel.shouldShowSmartPaywall.collectAsState()
+    val canRequestAds by ConsentManager.canRequestAds.collectAsState()
+    val isPrivacyOptionsRequired by ConsentManager.isPrivacyOptionsRequired.collectAsState()
 
     var isAdLoading by remember { mutableStateOf(false) }
     var showProDialog by remember { mutableStateOf(false) }
+    var pendingRewardedAction by remember { mutableStateOf<PendingRewardedAction?>(null) }
+    var previousTab by remember { mutableStateOf(selectedTab) }
+    var hasViewedRoadmapResults by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        if (!proState.isProUnlocked) {
-            AdMobService.preloadAds(context)
-        }
         viewModel.initPortfolioAndProfiles(context)
+    }
+
+    // Gather UMP GDPR consent and initialize AdMob ONLY when user is NOT Pro and consent clears.
+    LaunchedEffect(proState.isProUnlocked) {
+        if (!proState.isProUnlocked) {
+            val activity = context.findHostActivity()
+            if (activity != null) {
+                ConsentManager.gatherConsent(activity) { allowed ->
+                    if (allowed && !viewModel.proState.value.isProUnlocked) {
+                        AdMobService.initializeIfAllowed(
+                            context = context,
+                            isPro = false,
+                            canRequestAds = true
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // Re-query Google Play purchases & UMP consent status on resume so pending purchases unlock immediately.
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshProOnResume(context)
+                if (!viewModel.proState.value.isProUnlocked) {
+                    ConsentManager.refreshStatus(context)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Track Roadmap results viewing & show at most ONE interstitial per session when leaving Roadmap.
+    LaunchedEffect(selectedTab, result, mcResult) {
+        val prev = previousTab
+        if (prev == AppTab.ROADMAP && selectedTab != AppTab.ROADMAP) {
+            AdMobService.maybeShowRoadmapExitInterstitial(
+                context = context,
+                isPro = proState.isProUnlocked,
+                canRequestAds = canRequestAds,
+                hasViewedResults = hasViewedRoadmapResults
+            )
+        }
+        if (selectedTab == AppTab.ROADMAP && (result != null || mcResult != null)) {
+            hasViewedRoadmapResults = true
+        }
+        previousTab = selectedTab
+    }
+
+    LaunchedEffect(sharedSmsText) {
+        if (!sharedSmsText.isNullOrBlank()) {
+            viewModel.stageSharedSmsText(sharedSmsText)
+            viewModel.selectCalculatorMode(CalculatorMode.BUDGET)
+            viewModel.selectTab(AppTab.CALCULATORS)
+            onSharedSmsConsumed()
+        }
     }
 
     LaunchedEffect(proState.statusMessage) {
@@ -135,6 +226,12 @@ fun HomeScreen(viewModel: FireViewModel = viewModel()) {
         if (unlocked != null) {
             snackbarHostState.showSnackbar("Achievement Unlocked: ${unlocked.title} (+${unlocked.points} pts)")
             viewModel.clearRecentAchievementUnlock()
+        }
+    }
+
+    LaunchedEffect(shouldShowSmartPaywall) {
+        if (shouldShowSmartPaywall && !proState.isProUnlocked) {
+            showProDialog = true
         }
     }
 
@@ -154,75 +251,85 @@ fun HomeScreen(viewModel: FireViewModel = viewModel()) {
         viewModel.selectTab(AppTab.FIRE)
     }
 
-    val runMonteCarloWithAd: () -> Unit = {
-        if (proState.isProUnlocked) {
-            viewModel.runMonteCarlo()
-            viewModel.selectTab(AppTab.ROADMAP)
-        } else {
-            AdMobService.showRewardedWithFallback(
-                context = context,
-                onLoadingChanged = { isAdLoading = it },
-                onReward = {
-                    viewModel.runMonteCarlo()
-                    viewModel.selectTab(AppTab.ROADMAP)
-                }
-            )
-        }
-    }
-
-    val printPdfWithAd: () -> Unit = {
-        val doPrint = {
-            val res = result
-            if (res != null) {
-                val ok = PdfExportService.generateAndPrintPdf(
-                    context = context,
-                    params = parameters,
-                    result = res,
-                    mcResult = mcResult,
-                    portfolioSummary = portfolioSummary,
-                    isIndianCurrency = isIndian
-                )
-                if (!ok) {
-                    scope.launch { snackbarHostState.showSnackbar("Unable to create PDF document") }
+    val openPrivacyOptionsForm: (() -> Unit)? = if (isPrivacyOptionsRequired) {
+        {
+            val activity = context.findHostActivity()
+            if (activity != null) {
+                ConsentManager.showPrivacyOptionsForm(activity) { err ->
+                    if (!err.isNullOrBlank()) {
+                        scope.launch { snackbarHostState.showSnackbar(err) }
+                    }
                 }
             }
         }
-        if (proState.isProUnlocked) {
-            doPrint()
-        } else {
-            AdMobService.showRewardedWithFallback(
+    } else {
+        null
+    }
+
+    val executeMonteCarlo: () -> Unit = {
+        viewModel.runMonteCarlo(context)
+        viewModel.selectTab(AppTab.ROADMAP)
+    }
+
+    val executePrintPdf: () -> Unit = {
+        val res = result
+        if (res != null) {
+            val ok = PdfExportService.generateAndPrintPdf(
                 context = context,
-                onLoadingChanged = { isAdLoading = it },
-                onReward = doPrint
+                params = parameters,
+                result = res,
+                mcResult = mcResult,
+                portfolioSummary = portfolioSummary,
+                isIndianCurrency = isIndian
             )
+            if (ok) {
+                viewModel.recordPdfExport(context)
+            } else {
+                scope.launch { snackbarHostState.showSnackbar("Unable to create PDF document") }
+            }
         }
     }
 
-    val sharePdfWithAd: () -> Unit = {
-        val doShare = {
-            val res = result
-            if (res != null) {
-                val ok = PdfExportService.generateAndSharePdf(
-                    context = context,
-                    params = parameters,
-                    result = res,
-                    mcResult = mcResult,
-                    portfolioSummary = portfolioSummary,
-                    isIndianCurrency = isIndian
-                )
-                if (!ok) {
-                    scope.launch { snackbarHostState.showSnackbar("Unable to share PDF document") }
-                }
+    val executeSharePdf: () -> Unit = {
+        val res = result
+        if (res != null) {
+            val ok = PdfExportService.generateAndSharePdf(
+                context = context,
+                params = parameters,
+                result = res,
+                mcResult = mcResult,
+                portfolioSummary = portfolioSummary,
+                isIndianCurrency = isIndian
+            )
+            if (ok) {
+                viewModel.recordPdfExport(context)
+            } else {
+                scope.launch { snackbarHostState.showSnackbar("Unable to share PDF document") }
             }
         }
+    }
+
+    val runMonteCarloWithChoice: () -> Unit = {
         if (proState.isProUnlocked) {
-            doShare()
+            executeMonteCarlo()
         } else {
-            AdMobService.showRewardedWithFallback(
-                context = context,
-                onLoadingChanged = { isAdLoading = it },
-                onReward = doShare
-            )
+            pendingRewardedAction = PendingRewardedAction.MONTE_CARLO
+        }
+    }
+
+    val printPdfWithChoice: () -> Unit = {
+        if (proState.isProUnlocked) {
+            executePrintPdf()
+        } else {
+            pendingRewardedAction = PendingRewardedAction.PRINT_PDF
+        }
+    }
+
+    val sharePdfWithChoice: () -> Unit = {
+        if (proState.isProUnlocked) {
+            executeSharePdf()
+        } else {
+            pendingRewardedAction = PendingRewardedAction.SHARE_PDF
         }
     }
 
@@ -231,7 +338,9 @@ fun HomeScreen(viewModel: FireViewModel = viewModel()) {
             onBack = { viewModel.closePrivacyPolicy() },
             onFeedbackMessage = { msg ->
                 scope.launch { snackbarHostState.showSnackbar(msg) }
-            }
+            },
+            isPrivacyOptionsRequired = isPrivacyOptionsRequired,
+            onOpenPrivacyOptions = openPrivacyOptionsForm
         )
         return
     }
@@ -359,7 +468,8 @@ fun HomeScreen(viewModel: FireViewModel = viewModel()) {
             },
             bottomBar = {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    if (!proState.isProUnlocked) {
+                    if (!proState.isProUnlocked && canRequestAds) {
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                         AdMobBanner(
                             modifier = if (isWideScreen) Modifier.navigationBarsPadding() else Modifier
                         )
@@ -454,9 +564,11 @@ fun HomeScreen(viewModel: FireViewModel = viewModel()) {
                             AppTab.FIRE -> FirePlannerTab(
                                 viewModel = viewModel,
                                 isAdLoading = isAdLoading,
-                                onRunMonteCarlo = runMonteCarloWithAd,
-                                onExportPdf = printPdfWithAd,
-                                onFeedbackMessage = showMessage
+                                onRunMonteCarlo = runMonteCarloWithChoice,
+                                onExportPdf = printPdfWithChoice,
+                                onFeedbackMessage = showMessage,
+                                isPrivacyOptionsRequired = isPrivacyOptionsRequired,
+                                onOpenPrivacyOptions = openPrivacyOptionsForm
                             )
                             AppTab.CALCULATORS -> CalculatorsTab(
                                 viewModel = viewModel,
@@ -474,32 +586,58 @@ fun HomeScreen(viewModel: FireViewModel = viewModel()) {
                             AppTab.ROADMAP -> RoadmapTab(
                                 viewModel = viewModel,
                                 isAdLoading = isAdLoading,
-                                onRunMonteCarlo = runMonteCarloWithAd,
-                                onPrintPdf = printPdfWithAd,
-                                onSharePdf = sharePdfWithAd,
+                                onRunMonteCarlo = runMonteCarloWithChoice,
+                                onPrintPdf = printPdfWithChoice,
+                                onSharePdf = sharePdfWithChoice,
                                 onLoadProfile = { profileName ->
-                                    val loadAction = {
-                                        val loaded = viewModel.loadProfile(context, profileName)
-                                        if (loaded) {
-                                            viewModel.selectTab(AppTab.FIRE)
-                                            showMessage("Loaded scenario: $profileName")
-                                        }
-                                    }
-                                    if (proState.isProUnlocked) {
-                                        loadAction()
-                                    } else {
-                                        AdMobService.showInterstitial(context) {
-                                            loadAction()
-                                        }
+                                    val loaded = viewModel.loadProfile(context, profileName)
+                                    if (loaded) {
+                                        viewModel.selectTab(AppTab.FIRE)
+                                        showMessage("Loaded scenario: $profileName")
                                     }
                                 },
-                                onExportFeedback = showMessage
+                                onExportFeedback = showMessage,
+                                onOpenProUpgrade = { showProDialog = true },
+                                isPrivacyOptionsRequired = isPrivacyOptionsRequired,
+                                onOpenPrivacyOptions = openPrivacyOptionsForm
                             )
                         }
                     }
                 }
             }
         }
+    }
+
+    val activeRewarded = pendingRewardedAction
+    if (activeRewarded != null) {
+        RewardedChoiceBottomSheet(
+            action = activeRewarded,
+            priceLabel = proState.formattedPrice,
+            onWatchAd = {
+                pendingRewardedAction = null
+                val rewardCallback: () -> Unit = when (activeRewarded) {
+                    PendingRewardedAction.MONTE_CARLO -> executeMonteCarlo
+                    PendingRewardedAction.PRINT_PDF -> executePrintPdf
+                    PendingRewardedAction.SHARE_PDF -> executeSharePdf
+                }
+                AdMobService.showRewardedWithFallback(
+                    context = context,
+                    onLoadingChanged = { isAdLoading = it },
+                    onReward = rewardCallback
+                )
+            },
+            onGoPro = {
+                pendingRewardedAction = null
+                showProDialog = true
+            },
+            onDismiss = { pendingRewardedAction = null }
+        )
+    }
+
+    if (showFirstLaunchDisclaimer) {
+        FinancialDisclaimerDialog(
+            onDismiss = { viewModel.dismissFirstLaunchDisclaimer(context) }
+        )
     }
 
     if (showProDialog) {
@@ -516,8 +654,94 @@ fun HomeScreen(viewModel: FireViewModel = viewModel()) {
             onRestoreClick = {
                 viewModel.restoreProPurchases()
             },
-            onDismiss = { showProDialog = false }
+            onDismiss = {
+                showProDialog = false
+                viewModel.dismissSmartPaywall()
+            }
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RewardedChoiceBottomSheet(
+    action: PendingRewardedAction,
+    priceLabel: String,
+    onWatchAd: () -> Unit,
+    onGoPro: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val actionDescription = when (action) {
+        PendingRewardedAction.MONTE_CARLO -> "Run Monte Carlo market stress simulations on your FIRE trajectory."
+        PendingRewardedAction.PRINT_PDF,
+        PendingRewardedAction.SHARE_PDF -> "Export or share your formatted PDF FIRE roadmap."
+    }
+    val proCta = if (priceLabel.isNotBlank()) {
+        "Go Pro — no ads, forever ($priceLabel)"
+    } else {
+        "Go Pro — no ads, forever"
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceElevated,
+        modifier = Modifier.testTag("rewarded_choice_sheet")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Unlock This Run",
+                color = TextPrimary,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp
+            )
+            Text(
+                text = actionDescription,
+                color = TextSecondary,
+                fontSize = 13.sp
+            )
+            Button(
+                onClick = onWatchAd,
+                colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("rewarded_watch_ad_button")
+            ) {
+                Icon(Icons.Rounded.PlayCircle, contentDescription = null, tint = DeepObsidian, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(8.dp))
+                Text(
+                    text = "Watch a short ad to continue",
+                    color = DeepObsidian,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
+            }
+            OutlinedButton(
+                onClick = onGoPro,
+                border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.7f)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("rewarded_go_pro_button")
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = AmberGold, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(8.dp))
+                Text(
+                    text = proCta,
+                    color = AmberGold,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+        }
     }
 }
 

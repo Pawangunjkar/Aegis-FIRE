@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import com.android.billingclient.api.AcknowledgePurchaseParams
 import com.android.billingclient.api.BillingClient
 import com.android.billingclient.api.BillingClientStateListener
@@ -17,14 +18,57 @@ import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 
+/**
+ * Handles Google Play one-time in-app product "aegis_fire_pro".
+ * Entitlement callback receives:
+ * - entitlementDecision = true  -> confirmed PURCHASED
+ * - entitlementDecision = false -> queryPurchasesAsync returned OK with NO PURCHASED "aegis_fire_pro"
+ * - entitlementDecision = null  -> inconclusive (cancel, network error, pending, billing not ready); preserves cached Pro=true
+ */
 class BillingManager(
     context: Context,
     private val onProductPriceLoaded: (priceLabel: String, isStoreReady: Boolean) -> Unit,
-    private val onEntitlementUpdated: (isProUnlocked: Boolean, isPending: Boolean, message: String?) -> Unit
+    private val onEntitlementUpdated: (entitlementDecision: Boolean?, isPending: Boolean, message: String?) -> Unit
 ) {
     companion object {
         const val PRODUCT_ID_AEGIS_PRO = "aegis_fire_pro"
-        const val FALLBACK_PRICE_LABEL = "$3.99"
+        const val DEFAULT_PRICE_LABEL = ""
+
+        @VisibleForTesting
+        internal fun evaluateQueryPurchasesOutcome(
+            responseCode: Int,
+            hasPurchasedPro: Boolean,
+            hasPendingPro: Boolean,
+            notifyIfNotFound: Boolean
+        ): Triple<Boolean?, Boolean, String?> {
+            if (responseCode != BillingClient.BillingResponseCode.OK) {
+                val msg = if (notifyIfNotFound) {
+                    "Unable to verify purchases right now (Error $responseCode)."
+                } else {
+                    null
+                }
+                return Triple(null, false, msg)
+            }
+            return when {
+                hasPurchasedPro -> {
+                    val msg = if (notifyIfNotFound) {
+                        "Aegis Pro unlocked! All ads removed and premium tools active."
+                    } else {
+                        null
+                    }
+                    Triple(true, false, msg)
+                }
+                hasPendingPro -> Triple(null, true, "Purchase pending confirmation from Google Play.")
+                else -> {
+                    val msg = if (notifyIfNotFound) {
+                        "No previous Aegis Pro purchase found on this Google account."
+                    } else {
+                        null
+                    }
+                    Triple(false, false, msg)
+                }
+            }
+        }
     }
 
     private val appContext = context.applicationContext
@@ -36,12 +80,12 @@ class BillingManager(
         when (billingResult.responseCode) {
             BillingClient.BillingResponseCode.OK -> {
                 if (purchases != null) {
-                    handlePurchases(purchases, notifySuccess = true)
+                    handlePurchases(purchases, notifySuccess = true, isAuthoritativeQuery = false)
                 }
             }
             BillingClient.BillingResponseCode.USER_CANCELED -> {
                 mainHandler.post {
-                    onEntitlementUpdated(false, false, "Purchase canceled")
+                    onEntitlementUpdated(null, false, "Purchase canceled")
                 }
             }
             BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> {
@@ -50,7 +94,11 @@ class BillingManager(
             else -> {
                 Log.w("BillingManager", "Purchase failed: ${billingResult.responseCode} ${billingResult.debugMessage}")
                 mainHandler.post {
-                    onEntitlementUpdated(false, false, "Play Billing unavailable (${billingResult.debugMessage.ifBlank { "Error ${billingResult.responseCode}" }})")
+                    onEntitlementUpdated(
+                        null,
+                        false,
+                        "Play Billing unavailable (${billingResult.debugMessage.ifBlank { "Error ${billingResult.responseCode}" }})"
+                    )
                 }
             }
         }
@@ -80,7 +128,7 @@ class BillingManager(
                         queryExistingPurchases(notifyIfNotFound = false)
                     } else {
                         mainHandler.post {
-                            onProductPriceLoaded(FALLBACK_PRICE_LABEL, false)
+                            onProductPriceLoaded(DEFAULT_PRICE_LABEL, false)
                         }
                     }
                 }
@@ -96,7 +144,7 @@ class BillingManager(
         } catch (e: Exception) {
             Log.w("BillingManager", "BillingClient init skipped: ${e.message}")
             mainHandler.post {
-                onProductPriceLoaded(FALLBACK_PRICE_LABEL, false)
+                onProductPriceLoaded(DEFAULT_PRICE_LABEL, false)
             }
         }
     }
@@ -115,13 +163,13 @@ class BillingManager(
             if (billingResult.responseCode == BillingClient.BillingResponseCode.OK && productDetailsList.isNotEmpty()) {
                 val details = productDetailsList.first()
                 proProductDetails = details
-                val price = details.oneTimePurchaseOfferDetails?.formattedPrice ?: FALLBACK_PRICE_LABEL
+                val price = details.oneTimePurchaseOfferDetails?.formattedPrice ?: DEFAULT_PRICE_LABEL
                 mainHandler.post {
                     onProductPriceLoaded(price, true)
                 }
             } else {
                 mainHandler.post {
-                    onProductPriceLoaded(FALLBACK_PRICE_LABEL, false)
+                    onProductPriceLoaded(DEFAULT_PRICE_LABEL, false)
                 }
             }
         }
@@ -132,7 +180,7 @@ class BillingManager(
             startConnection()
             if (notifyIfNotFound) {
                 mainHandler.post {
-                    onEntitlementUpdated(false, false, "Google Play Billing is not connected right now.")
+                    onEntitlementUpdated(null, false, "Google Play Billing is not connected right now.")
                 }
             }
             return
@@ -144,11 +192,27 @@ class BillingManager(
             if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
                 val matched = purchases.filter { it.products.contains(PRODUCT_ID_AEGIS_PRO) }
                 if (matched.isNotEmpty()) {
-                    handlePurchases(matched, notifySuccess = notifyIfNotFound)
-                } else if (notifyIfNotFound) {
+                    handlePurchases(matched, notifySuccess = notifyIfNotFound, isAuthoritativeQuery = true)
+                } else {
+                    val outcome = evaluateQueryPurchasesOutcome(
+                        responseCode = billingResult.responseCode,
+                        hasPurchasedPro = false,
+                        hasPendingPro = false,
+                        notifyIfNotFound = notifyIfNotFound
+                    )
                     mainHandler.post {
-                        onEntitlementUpdated(false, false, "No previous Aegis Pro purchase found on this Google account.")
+                        onEntitlementUpdated(outcome.first, outcome.second, outcome.third)
                     }
+                }
+            } else {
+                val outcome = evaluateQueryPurchasesOutcome(
+                    responseCode = billingResult.responseCode,
+                    hasPurchasedPro = false,
+                    hasPendingPro = false,
+                    notifyIfNotFound = notifyIfNotFound
+                )
+                mainHandler.post {
+                    onEntitlementUpdated(outcome.first, outcome.second, outcome.third)
                 }
             }
         }
@@ -160,9 +224,9 @@ class BillingManager(
             startConnection()
             mainHandler.post {
                 onEntitlementUpdated(
+                    null,
                     false,
-                    false,
-                    "Google Play Store product '$PRODUCT_ID_AEGIS_PRO' ($3.99) is available once published to Play Console testing or production."
+                    "Google Play Store product '$PRODUCT_ID_AEGIS_PRO' could not be loaded right now. Check your connection and try again."
                 )
             }
             return
@@ -176,7 +240,11 @@ class BillingManager(
         billingClient.launchBillingFlow(activity, flowParams)
     }
 
-    private fun handlePurchases(purchases: List<Purchase>, notifySuccess: Boolean) {
+    private fun handlePurchases(
+        purchases: List<Purchase>,
+        notifySuccess: Boolean,
+        isAuthoritativeQuery: Boolean
+    ) {
         var unlocked = false
         var pending = false
 
@@ -200,13 +268,21 @@ class BillingManager(
             }
         }
 
+        val outcome = evaluateQueryPurchasesOutcome(
+            responseCode = BillingClient.BillingResponseCode.OK,
+            hasPurchasedPro = unlocked,
+            hasPendingPro = pending,
+            notifyIfNotFound = notifySuccess
+        )
+
+        val finalDecision = when {
+            unlocked -> true
+            isAuthoritativeQuery && !pending -> false
+            else -> null
+        }
+
         mainHandler.post {
-            val msg = when {
-                unlocked && notifySuccess -> "Aegis Pro unlocked! All ads removed and premium tools active."
-                pending -> "Purchase pending confirmation from Google Play."
-                else -> null
-            }
-            onEntitlementUpdated(unlocked, pending, msg)
+            onEntitlementUpdated(finalDecision, outcome.second, outcome.third)
         }
     }
 

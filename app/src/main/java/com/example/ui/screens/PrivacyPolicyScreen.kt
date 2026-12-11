@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -22,12 +24,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AdsClick
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.PrivacyTip
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -56,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.R
 import com.example.ui.components.launchAuthorEmailIntent
+import com.example.ui.theme.AmberGold
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.EmeraldGreen
 import com.example.ui.theme.SurfaceCard
@@ -64,11 +69,15 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
+private const val GOOGLE_PARTNER_SITES_URL = "https://policies.google.com/technologies/partner-sites"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PrivacyPolicyScreen(
     onBack: () -> Unit,
-    onFeedbackMessage: (String) -> Unit = {}
+    onFeedbackMessage: (String) -> Unit = {},
+    isPrivacyOptionsRequired: Boolean = false,
+    onOpenPrivacyOptions: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val authorName = stringResource(id = R.string.author_name)
@@ -127,7 +136,6 @@ fun PrivacyPolicyScreen(
             ) {
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Hero Privacy Guarantee Banner
                 Card(
                     colors = CardDefaults.cardColors(containerColor = SurfaceElevated),
                     shape = RoundedCornerShape(18.dp),
@@ -161,30 +169,30 @@ fun PrivacyPolicyScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.VerifiedUser,
-                                    contentDescription = "Offline-First Privacy Guarantee",
+                                    contentDescription = "Privacy Overview",
                                     tint = EmeraldGreen,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
                             Column {
                                 Text(
-                                    text = "AEGIS FIRE • PRIVACY FIRST",
+                                    text = "AEGIS FIRE • PRIVACY NOTICE",
                                     color = EmeraldGreen,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 1.2.sp
                                 )
                                 Text(
-                                    text = "Offline-First & Zero Data Collection",
+                                    text = "On-Device Financial Planning & Ad Disclosures",
                                     color = TextPrimary,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp
+                                    fontSize = 15.sp
                                 )
                             }
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Aegis FIRE is engineered so your financial plans, portfolio holdings, debts, budgets, and projections remain strictly private on your device.",
+                            text = "All your financial data, inputs, portfolios, debts, budgets, and calculations stay strictly on your device and are never sent to the developer.",
                             color = TextSecondary,
                             fontSize = 12.sp,
                             lineHeight = 18.sp
@@ -202,19 +210,88 @@ fun PrivacyPolicyScreen(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 PrivacySectionCard(
-                    icon = Icons.Rounded.CloudOff,
+                    icon = Icons.Rounded.Lock,
                     accent = EmeraldGreen,
-                    title = "1. Offline-First Financial Engine",
-                    body = "Aegis FIRE operates offline-first. All FIRE calculations, Monte Carlo simulations, inflation impact models, debt payoff schedules, tax estimates, retirement corpus projections, monthly budgets, Financial Independence scores, and daily quotes/tips run 100% locally on your device without AI APIs or external financial servers."
+                    title = "1. Financial Data Stays on Your Device",
+                    body = "All financial figures, FIRE scenarios, Monte Carlo stress tests, tax estimations, retirement projections, recurring cashflow rules, budget categories, holdings, and imported SMS text stay locally inside private on-device storage. None of your financial records are uploaded to the developer or any developer-operated server."
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
 
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = SurfaceCard),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, AmberGold.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AdsClick,
+                                contentDescription = null,
+                                tint = AmberGold,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Text(
+                                text = "2. Advertising in the Free Version (Google AdMob)",
+                                color = TextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "The free ad-supported version displays ads served by Google AdMob. To serve, personalize (where consented), cap frequency, and measure ads, Google AdMob may collect device identifiers (such as your Android Advertising ID), IP address, approximate location derived from IP, and app usage or ad-interaction events.",
+                            color = TextSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                try {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(GOOGLE_PARTNER_SITES_URL))
+                                    )
+                                } catch (_: Exception) {
+                                    onFeedbackMessage(GOOGLE_PARTNER_SITES_URL)
+                                }
+                            },
+                            border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.45f)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("admob_partner_sites_link")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                contentDescription = null,
+                                tint = AmberGold,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "How Google uses partner site & app data",
+                                color = AmberGold,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
                 PrivacySectionCard(
-                    icon = Icons.Rounded.Lock,
+                    icon = Icons.Rounded.ShoppingBag,
                     accent = CyanAccent,
-                    title = "2. Zero Personal or Financial Data Collection",
-                    body = "Aegis FIRE and its author collect no user data whatsoever. We do not collect, read, store, sell, or transmit your name, financial figures, portfolio holdings, debts, income, budgets, or usage analytics. No user account or sign-in is required."
+                    title = "3. In-App Purchases & Aegis Pro",
+                    body = "The optional one-time Aegis Pro upgrade is processed entirely by Google Play Billing. Aegis FIRE does not see or store your payment card details — the app receives only your purchase entitlement status and token from Google Play. Pro users see no ads, and ad SDKs are not initialized for Pro accounts."
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -222,22 +299,39 @@ fun PrivacyPolicyScreen(
                 PrivacySectionCard(
                     icon = Icons.Rounded.PhoneAndroid,
                     accent = EmeraldGreen,
-                    title = "3. On-Device Storage & User-Initiated Exports",
-                    body = "Your saved scenarios, holdings, liabilities, recurring rules, budget categories, and bookmarked tips are stored exclusively in private on-device app storage. CSV backups and PDF roadmaps are generated locally only when you explicitly tap Export or Share via Android's system file picker or share sheet."
+                    title = "4. Permissions, Backups & Exports",
+                    body = "Aegis FIRE never requests READ_SMS inbox permission, contacts, camera, microphone, or broad storage access. Backups (JSON/CSV) and PDF roadmaps are created locally on your device only when you choose to save or share them via Android's Storage Access Framework or system share sheet."
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                PrivacySectionCard(
-                    icon = Icons.Rounded.Security,
-                    accent = CyanAccent,
-                    title = "4. Minimal Permissions & Play Store Services",
-                    body = "Aegis FIRE requests no location, camera, microphone, contacts, or broad storage permissions. Standard internet connectivity is used solely by official Google Play Billing (for the optional one-time Aegis Pro upgrade), Google Play In-App Review, and Google AdMob on the ad-supported tier (permanently disabled with Aegis Pro)."
-                )
+                if (isPrivacyOptionsRequired && onOpenPrivacyOptions != null) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = onOpenPrivacyOptions,
+                        border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.55f)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("privacy_screen_ad_choices_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PrivacyTip,
+                            contentDescription = null,
+                            tint = AmberGold,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(id = R.string.privacy_ad_choices_cta),
+                            color = AmberGold,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Contact Information Card
                 Card(
                     colors = CardDefaults.cardColors(containerColor = SurfaceCard),
                     shape = RoundedCornerShape(16.dp),
@@ -266,7 +360,7 @@ fun PrivacyPolicyScreen(
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "If you have any questions regarding this Privacy Policy or Aegis FIRE's offline-first design, please contact the author directly:",
+                            text = "Questions or feedback about this Privacy Policy? Contact the developer directly:",
                             color = TextSecondary,
                             fontSize = 12.sp,
                             lineHeight = 18.sp

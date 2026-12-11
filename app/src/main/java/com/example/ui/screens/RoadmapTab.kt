@@ -1,9 +1,11 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,7 +21,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Compare
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
@@ -38,6 +42,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,22 +53,28 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.models.SavedScenarioComparisonItem
 import com.example.providers.FireViewModel
 import com.example.services.CsvExportScope
 import com.example.ui.components.AboutAuthorCard
+import com.example.ui.components.AdvancedMonteCarloCard
 import com.example.ui.components.CsvExportCard
 import com.example.ui.components.FiScoreGamificationSection
+import com.example.ui.components.JsonBackupRestoreCard
 import com.example.ui.components.MetricCard
 import com.example.ui.components.MonteCarloFanChart
+import com.example.ui.components.ScenarioComparisonDialog
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.DeepObsidian
 import com.example.ui.theme.EmeraldGreen
 import com.example.ui.theme.RoseCrimson
 import com.example.ui.theme.SurfaceCard
+import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 @Composable
@@ -74,15 +85,27 @@ fun RoadmapTab(
     onPrintPdf: () -> Unit,
     onSharePdf: () -> Unit,
     onLoadProfile: (String) -> Unit,
-    onExportFeedback: (String) -> Unit = {}
+    onExportFeedback: (String) -> Unit = {},
+    onOpenProUpgrade: () -> Unit = {},
+    isPrivacyOptionsRequired: Boolean = false,
+    onOpenPrivacyOptions: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val mcResult by viewModel.monteCarloResult.collectAsState()
+    val mcSettings by viewModel.monteCarloSettings.collectAsState()
     val isSimulating by viewModel.isSimulating.collectAsState()
     val savedProfiles by viewModel.savedProfileNames.collectAsState()
     val fiScoreSummary by viewModel.fiScoreSummary.collectAsState()
+    val proState by viewModel.proState.collectAsState()
 
     var newProfileName by remember { mutableStateOf("") }
+    var showCompareDialog by remember { mutableStateOf(false) }
+    var isLoadingCompare by remember { mutableStateOf(false) }
+    var comparisonItems by remember { mutableStateOf<List<SavedScenarioComparisonItem>>(emptyList()) }
+
+    val configuredIterations = if (proState.isProUnlocked) mcSettings.iterations else 1000
+    val formattedIterCount = if (configuredIterations >= 5000) "5,000" else "1,000"
 
     Column(
         modifier = Modifier
@@ -96,7 +119,17 @@ fun RoadmapTab(
         Text("STRESS TEST & SAVED ROADMAPS", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Monte Carlo Section
+        // Pro Advanced Monte Carlo Settings
+        AdvancedMonteCarloCard(
+            settings = mcSettings,
+            isProUnlocked = proState.isProUnlocked,
+            onSettingsChanged = { viewModel.updateMonteCarloSettings(it) },
+            onOpenProUpgrade = onOpenProUpgrade
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Monte Carlo Action Button
         Button(
             onClick = onRunMonteCarlo,
             enabled = !isSimulating && !isAdLoading,
@@ -115,7 +148,7 @@ fun RoadmapTab(
                 Spacer(Modifier.width(8.dp))
             }
             Text(
-                text = if (isSimulating) "RUNNING 1,000 PATHS..." else "RUN 1,000-PATH MONTE CARLO",
+                text = if (isSimulating) "RUNNING $formattedIterCount PATHS..." else "RUN $formattedIterCount-PATH MONTE CARLO",
                 color = DeepObsidian,
                 fontWeight = FontWeight.Bold,
                 fontSize = 12.sp,
@@ -131,7 +164,7 @@ fun RoadmapTab(
                 MetricCard(
                     title = "30-Yr Survival",
                     value = "${String.format(Locale.US, "%.1f", mc.longevityProbability)}%",
-                    subtitle = "1,000 market runs",
+                    subtitle = "${if (mc.simulationCount >= 5000) "5,000" else "1,000"} market runs",
                     color = if (mc.longevityProbability >= 80.0) EmeraldGreen else AmberGold,
                     modifier = Modifier.weight(1f)
                 )
@@ -181,7 +214,7 @@ fun RoadmapTab(
                     Text("No Stress Test Run Yet", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Tap above to simulate 1,000 randomized market volatility sequences (15% std dev) against your inflation-adjusted retirement expenses.",
+                        "Tap above to simulate randomized market volatility sequences against your inflation-adjusted retirement expenses.",
                         color = TextSecondary,
                         fontSize = 12.sp
                     )
@@ -231,6 +264,14 @@ fun RoadmapTab(
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        JsonBackupRestoreCard(
+            viewModel = viewModel,
+            onFeedback = onExportFeedback,
+            onOpenProUpgrade = onOpenProUpgrade
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
         CsvExportCard(
             title = "Full Data Backup (CSV)",
             subtitle = "Export all portfolio holdings, liabilities, FIRE & calculator projections in one CSV.",
@@ -244,7 +285,29 @@ fun RoadmapTab(
         Spacer(modifier = Modifier.height(20.dp))
 
         // Saved Scenarios / Profiles Manager
-        Text("SAVED FIRE SCENARIOS", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("SAVED FIRE SCENARIOS", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Box(
+                modifier = Modifier
+                    .background(
+                        if (proState.isProUnlocked) AmberGold.copy(alpha = 0.14f) else SurfaceElevated,
+                        RoundedCornerShape(8.dp)
+                    )
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = if (proState.isProUnlocked) "${savedProfiles.size} • PRO UNLIMITED" else "${savedProfiles.size} / ${FireViewModel.FREE_SCENARIO_LIMIT} Free",
+                    color = if (proState.isProUnlocked) AmberGold else TextSecondary,
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
         Spacer(modifier = Modifier.height(8.dp))
 
         Row(
@@ -269,8 +332,13 @@ fun RoadmapTab(
             )
             Button(
                 onClick = {
-                    viewModel.saveProfile(context, newProfileName)
-                    newProfileName = ""
+                    val saved = viewModel.saveProfile(context, newProfileName)
+                    if (saved) {
+                        newProfileName = ""
+                        onExportFeedback("Scenario saved")
+                    } else {
+                        onExportFeedback("Free tier allows up to 2 saved scenarios. Upgrade to Pro for unlimited scenarios.")
+                    }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
                 shape = RoundedCornerShape(12.dp),
@@ -280,6 +348,43 @@ fun RoadmapTab(
             ) {
                 Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Save scenario", tint = DeepObsidian)
             }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        OutlinedButton(
+            onClick = {
+                if (!proState.isProUnlocked) {
+                    onOpenProUpgrade()
+                } else {
+                    showCompareDialog = true
+                    isLoadingCompare = true
+                    scope.launch {
+                        comparisonItems = viewModel.compareSavedScenarios(context)
+                        isLoadingCompare = false
+                    }
+                }
+            },
+            border = BorderStroke(1.dp, if (proState.isProUnlocked) CyanAccent else AmberGold.copy(alpha = 0.45f)),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("compare_scenarios_button")
+        ) {
+            Icon(
+                imageVector = if (proState.isProUnlocked) Icons.Rounded.Compare else Icons.Rounded.Lock,
+                contentDescription = null,
+                tint = if (proState.isProUnlocked) CyanAccent else AmberGold,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = if (proState.isProUnlocked) "Compare Saved Scenarios (Side-by-Side)" else "Compare Scenarios Side-by-Side (Pro)",
+                color = if (proState.isProUnlocked) CyanAccent else AmberGold,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp
+            )
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -319,9 +424,20 @@ fun RoadmapTab(
         Spacer(modifier = Modifier.height(20.dp))
         AboutAuthorCard(
             onFeedbackMessage = onExportFeedback,
-            onOpenPrivacyPolicy = { viewModel.openPrivacyPolicy() }
+            onOpenPrivacyPolicy = { viewModel.openPrivacyPolicy() },
+            isPrivacyOptionsRequired = isPrivacyOptionsRequired,
+            onOpenPrivacyOptions = onOpenPrivacyOptions
         )
         Spacer(modifier = Modifier.height(24.dp))
+    }
+
+    if (showCompareDialog) {
+        ScenarioComparisonDialog(
+            items = comparisonItems,
+            isLoading = isLoadingCompare,
+            formatShort = viewModel::formatShortCurrency,
+            onDismiss = { showCompareDialog = false }
+        )
     }
 }
 

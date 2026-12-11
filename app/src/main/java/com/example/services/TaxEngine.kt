@@ -4,10 +4,91 @@ import com.example.models.TaxBracketSlice
 import com.example.models.TaxParams
 import com.example.models.TaxRegime
 import com.example.models.TaxResult
+import kotlin.math.abs
+
+object TaxYearConstants {
+    const val TAX_YEAR_LABEL = "Rules: FY 2025-26 • TY 2026"
+    const val INDIA_TAX_YEAR_LABEL = "Rules: FY 2025-26"
+    const val US_TAX_YEAR_LABEL = "Rules: TY 2026"
+
+    fun labelForRegime(regime: TaxRegime): String =
+        if (regime.isIndian) INDIA_TAX_YEAR_LABEL else US_TAX_YEAR_LABEL
+
+    // India FY 2025-26 (AY 2026-27)
+    const val IN_NEW_STANDARD_DEDUCTION = 75_000.0
+    const val IN_OLD_STANDARD_DEDUCTION = 50_000.0
+    const val IN_OLD_SEC_80C_CAP = 150_000.0
+    const val IN_OLD_ADDITIONAL_CAP = 150_000.0
+
+    const val IN_NEW_REBATE_LIMIT = 1_200_000.0
+    const val IN_NEW_REBATE_MAX = 60_000.0
+    const val IN_OLD_REBATE_LIMIT = 500_000.0
+
+    const val IN_CESS_RATE = 0.04
+    const val IN_LTCG_EXEMPTION = 125_000.0
+    const val IN_LTCG_RATE = 0.125
+    const val IN_STCG_RATE = 0.20
+
+    val IN_NEW_SLABS = listOf(
+        TaxSlabSpec("0% (Up to ₹4L)", 400_000.0, 0.00),
+        TaxSlabSpec("5% (₹4L – ₹8L)", 800_000.0, 0.05),
+        TaxSlabSpec("10% (₹8L – ₹12L)", 1_200_000.0, 0.10),
+        TaxSlabSpec("15% (₹12L – ₹16L)", 1_600_000.0, 0.15),
+        TaxSlabSpec("20% (₹16L – ₹20L)", 2_000_000.0, 0.20),
+        TaxSlabSpec("25% (₹20L – ₹24L)", 2_400_000.0, 0.25),
+        TaxSlabSpec("30% (Over ₹24L)", Double.POSITIVE_INFINITY, 0.30)
+    )
+
+    val IN_OLD_SLABS = listOf(
+        TaxSlabSpec("0% (Up to ₹2.5L)", 250_000.0, 0.00),
+        TaxSlabSpec("5% (₹2.5L – ₹5L)", 500_000.0, 0.05),
+        TaxSlabSpec("20% (₹5L – ₹10L)", 1_000_000.0, 0.20),
+        TaxSlabSpec("30% (Over ₹10L)", Double.POSITIVE_INFINITY, 0.30)
+    )
+
+    // US Federal Tax Year 2026
+    const val US_SINGLE_STANDARD_DEDUCTION = 16_100.0
+    const val US_JOINT_STANDARD_DEDUCTION = 32_200.0
+    const val US_RETIREMENT_401K_CAP = 24_500.0
+    const val US_HSA_FAMILY_CAP = 8_750.0
+
+    const val US_SINGLE_LTCG_ZERO_LIMIT = 49_450.0
+    const val US_SINGLE_LTCG_FIFTEEN_LIMIT = 545_500.0
+    const val US_JOINT_LTCG_ZERO_LIMIT = 98_900.0
+    const val US_JOINT_LTCG_FIFTEEN_LIMIT = 613_700.0
+
+    val US_SINGLE_SLABS = listOf(
+        TaxSlabSpec("10% ($0 – $12.4k)", 12_400.0, 0.10),
+        TaxSlabSpec("12% ($12.4k – $50.4k)", 50_400.0, 0.12),
+        TaxSlabSpec("22% ($50.4k – $105.7k)", 105_700.0, 0.22),
+        TaxSlabSpec("24% ($105.7k – $201.8k)", 201_775.0, 0.24),
+        TaxSlabSpec("32% ($201.8k – $256.2k)", 256_225.0, 0.32),
+        TaxSlabSpec("35% ($256.2k – $640.6k)", 640_600.0, 0.35),
+        TaxSlabSpec("37% (Over $640.6k)", Double.POSITIVE_INFINITY, 0.37)
+    )
+
+    val US_JOINT_SLABS = listOf(
+        TaxSlabSpec("10% ($0 – $24.8k)", 24_800.0, 0.10),
+        TaxSlabSpec("12% ($24.8k – $100.8k)", 100_800.0, 0.12),
+        TaxSlabSpec("22% ($100.8k – $211.4k)", 211_400.0, 0.22),
+        TaxSlabSpec("24% ($211.4k – $403.5k)", 403_550.0, 0.24),
+        TaxSlabSpec("32% ($403.5k – $512.4k)", 512_450.0, 0.32),
+        TaxSlabSpec("35% ($512.4k – $768.7k)", 768_700.0, 0.35),
+        TaxSlabSpec("37% (Over $768.7k)", Double.POSITIVE_INFINITY, 0.37)
+    )
+}
+
+data class TaxSlabSpec(val label: String, val upperLimit: Double, val rate: Double)
+
+data class IndianTaxRegimeComparison(
+    val oldResult: TaxResult,
+    val newResult: TaxResult,
+    val recommendedRegime: TaxRegime,
+    val taxSavings: Double,
+    val isTie: Boolean
+)
 
 object TaxEngine {
-
-    private data class Slab(val label: String, val upperLimit: Double, val rate: Double)
 
     fun calculateTax(params: TaxParams): TaxResult {
         val gross = params.annualIncome.coerceAtLeast(0.0)
@@ -42,6 +123,21 @@ object TaxEngine {
         )
     }
 
+    fun compareIndianRegimes(params: TaxParams): IndianTaxRegimeComparison {
+        val oldRes = calculateTax(params.copy(regime = TaxRegime.IN_OLD))
+        val newRes = calculateTax(params.copy(regime = TaxRegime.IN_NEW))
+        val diff = newRes.totalTaxLiability - oldRes.totalTaxLiability
+        val isTie = abs(diff) < 1.0
+        val recommended = if (oldRes.totalTaxLiability < newRes.totalTaxLiability) TaxRegime.IN_OLD else TaxRegime.IN_NEW
+        return IndianTaxRegimeComparison(
+            oldResult = oldRes,
+            newResult = newRes,
+            recommendedRegime = recommended,
+            taxSavings = abs(diff),
+            isTie = isTie
+        )
+    }
+
     private data class CoreTaxOutcome(
         val standardDeduction: Double,
         val investmentDeduction: Double,
@@ -62,10 +158,10 @@ object TaxEngine {
             0.0
         } else {
             when (params.regime) {
-                TaxRegime.US_SINGLE -> 14_600.0
-                TaxRegime.US_JOINT -> 29_200.0
-                TaxRegime.IN_OLD -> 50_000.0
-                TaxRegime.IN_NEW -> 75_000.0
+                TaxRegime.US_SINGLE -> TaxYearConstants.US_SINGLE_STANDARD_DEDUCTION
+                TaxRegime.US_JOINT -> TaxYearConstants.US_JOINT_STANDARD_DEDUCTION
+                TaxRegime.IN_OLD -> TaxYearConstants.IN_OLD_STANDARD_DEDUCTION
+                TaxRegime.IN_NEW -> TaxYearConstants.IN_NEW_STANDARD_DEDUCTION
             }
         }
 
@@ -74,17 +170,17 @@ object TaxEngine {
         } else {
             when (params.regime) {
                 TaxRegime.US_SINGLE, TaxRegime.US_JOINT -> {
-                    val retCap = params.retirementDeduction.coerceIn(0.0, 30_500.0)
-                    val hsaCap = params.additionalInvestmentDeduction.coerceIn(0.0, 12_000.0)
+                    val retCap = params.retirementDeduction.coerceIn(0.0, TaxYearConstants.US_RETIREMENT_401K_CAP)
+                    val hsaCap = params.additionalInvestmentDeduction.coerceIn(0.0, TaxYearConstants.US_HSA_FAMILY_CAP)
                     retCap + hsaCap
                 }
                 TaxRegime.IN_OLD -> {
-                    val sec80C = params.retirementDeduction.coerceIn(0.0, 150_000.0)
-                    val npsAndHealth = params.additionalInvestmentDeduction.coerceIn(0.0, 150_000.0)
+                    val sec80C = params.retirementDeduction.coerceIn(0.0, TaxYearConstants.IN_OLD_SEC_80C_CAP)
+                    val npsAndHealth = params.additionalInvestmentDeduction.coerceIn(0.0, TaxYearConstants.IN_OLD_ADDITIONAL_CAP)
                     sec80C + npsAndHealth
                 }
                 TaxRegime.IN_NEW -> {
-                    // New India regime disallows 80C/80D personal deductions (employer NPS 80CCD(2) only)
+                    // New India regime disallows 80C/80D personal deductions
                     0.0
                 }
             }
@@ -108,7 +204,7 @@ object TaxEngine {
         )
 
         val subTotal = ordinaryTax + capGainsTax
-        val cess = if (params.regime.isIndian) subTotal * 0.04 else 0.0
+        val cess = if (params.regime.isIndian) subTotal * TaxYearConstants.IN_CESS_RATE else 0.0
         val total = subTotal + cess
 
         return CoreTaxOutcome(
@@ -124,42 +220,14 @@ object TaxEngine {
         )
     }
 
-    private fun slabsForRegime(regime: TaxRegime): List<Slab> = when (regime) {
-        TaxRegime.US_SINGLE -> listOf(
-            Slab("10% ($0 – $11.6k)", 11_600.0, 0.10),
-            Slab("12% ($11.6k – $47.15k)", 47_150.0, 0.12),
-            Slab("22% ($47.15k – $100.5k)", 100_525.0, 0.22),
-            Slab("24% ($100.5k – $191.9k)", 191_950.0, 0.24),
-            Slab("32% ($191.9k – $243.7k)", 243_725.0, 0.32),
-            Slab("35% ($243.7k – $609.3k)", 609_350.0, 0.35),
-            Slab("37% (Over $609.3k)", Double.POSITIVE_INFINITY, 0.37)
-        )
-        TaxRegime.US_JOINT -> listOf(
-            Slab("10% ($0 – $23.2k)", 23_200.0, 0.10),
-            Slab("12% ($23.2k – $94.3k)", 94_300.0, 0.12),
-            Slab("22% ($94.3k – $201.0k)", 201_050.0, 0.22),
-            Slab("24% ($201.0k – $383.9k)", 383_900.0, 0.24),
-            Slab("32% ($383.9k – $487.4k)", 487_450.0, 0.32),
-            Slab("35% ($487.4k – $731.2k)", 731_200.0, 0.35),
-            Slab("37% (Over $731.2k)", Double.POSITIVE_INFINITY, 0.37)
-        )
-        TaxRegime.IN_OLD -> listOf(
-            Slab("0% (Up to ₹2.5L)", 250_000.0, 0.0),
-            Slab("5% (₹2.5L – ₹5L)", 500_000.0, 0.05),
-            Slab("20% (₹5L – ₹10L)", 1_000_000.0, 0.20),
-            Slab("30% (Over ₹10L)", Double.POSITIVE_INFINITY, 0.30)
-        )
-        TaxRegime.IN_NEW -> listOf(
-            Slab("0% (Up to ₹3L)", 300_000.0, 0.0),
-            Slab("5% (₹3L – ₹7L)", 700_000.0, 0.05),
-            Slab("10% (₹7L – ₹10L)", 1_000_000.0, 0.10),
-            Slab("15% (₹10L – ₹12L)", 1_200_000.0, 0.15),
-            Slab("20% (₹12L – ₹15L)", 1_500_000.0, 0.20),
-            Slab("30% (Over ₹15L)", Double.POSITIVE_INFINITY, 0.30)
-        )
+    private fun slabsForRegime(regime: TaxRegime): List<TaxSlabSpec> = when (regime) {
+        TaxRegime.US_SINGLE -> TaxYearConstants.US_SINGLE_SLABS
+        TaxRegime.US_JOINT -> TaxYearConstants.US_JOINT_SLABS
+        TaxRegime.IN_OLD -> TaxYearConstants.IN_OLD_SLABS
+        TaxRegime.IN_NEW -> TaxYearConstants.IN_NEW_SLABS
     }
 
-    private fun evaluateSlabs(taxableIncome: Double, slabs: List<Slab>): Triple<Double, Double, List<TaxBracketSlice>> {
+    private fun evaluateSlabs(taxableIncome: Double, slabs: List<TaxSlabSpec>): Triple<Double, Double, List<TaxBracketSlice>> {
         var prevCap = 0.0
         var totalTax = 0.0
         var marginal = slabs.firstOrNull()?.rate ?: 0.0
@@ -189,8 +257,17 @@ object TaxEngine {
     }
 
     private fun applyRebate(regime: TaxRegime, taxableIncome: Double, ordinaryTax: Double): Double = when (regime) {
-        TaxRegime.IN_OLD -> if (taxableIncome <= 500_000.0) 0.0 else ordinaryTax
-        TaxRegime.IN_NEW -> if (taxableIncome <= 700_000.0) 0.0 else ordinaryTax
+        TaxRegime.IN_OLD -> if (taxableIncome <= TaxYearConstants.IN_OLD_REBATE_LIMIT) 0.0 else ordinaryTax
+        TaxRegime.IN_NEW -> when {
+            taxableIncome <= TaxYearConstants.IN_NEW_REBATE_LIMIT -> {
+                (ordinaryTax - TaxYearConstants.IN_NEW_REBATE_MAX).coerceAtLeast(0.0)
+            }
+            else -> {
+                // Marginal relief just above ₹12,00,000: ordinary tax payable must not exceed income above ₹12,00,000
+                val excessAboveLimit = (taxableIncome - TaxYearConstants.IN_NEW_REBATE_LIMIT).coerceAtLeast(0.0)
+                minOf(ordinaryTax, excessAboveLimit)
+            }
+        }
         else -> ordinaryTax
     }
 
@@ -209,8 +286,8 @@ object TaxEngine {
                 } else {
                     val combined = taxableOrdinaryIncome + realizedGains
                     val ltcgRate = when {
-                        combined <= 47_025.0 -> 0.0
-                        combined <= 518_900.0 -> 0.15
+                        combined <= TaxYearConstants.US_SINGLE_LTCG_ZERO_LIMIT -> 0.0
+                        combined <= TaxYearConstants.US_SINGLE_LTCG_FIFTEEN_LIMIT -> 0.15
                         else -> 0.20
                     }
                     realizedGains * ltcgRate
@@ -222,8 +299,8 @@ object TaxEngine {
                 } else {
                     val combined = taxableOrdinaryIncome + realizedGains
                     val ltcgRate = when {
-                        combined <= 94_050.0 -> 0.0
-                        combined <= 583_750.0 -> 0.15
+                        combined <= TaxYearConstants.US_JOINT_LTCG_ZERO_LIMIT -> 0.0
+                        combined <= TaxYearConstants.US_JOINT_LTCG_FIFTEEN_LIMIT -> 0.15
                         else -> 0.20
                     }
                     realizedGains * ltcgRate
@@ -231,10 +308,10 @@ object TaxEngine {
             }
             TaxRegime.IN_OLD, TaxRegime.IN_NEW -> {
                 if (longTerm) {
-                    val exemptGains = (realizedGains - 125_000.0).coerceAtLeast(0.0)
-                    exemptGains * 0.125
+                    val exemptGains = (realizedGains - TaxYearConstants.IN_LTCG_EXEMPTION).coerceAtLeast(0.0)
+                    exemptGains * TaxYearConstants.IN_LTCG_RATE
                 } else {
-                    realizedGains * 0.20
+                    realizedGains * TaxYearConstants.IN_STCG_RATE
                 }
             }
         }

@@ -1,4 +1,5 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.util.Properties
 
 plugins {
   alias(libs.plugins.android.application)
@@ -9,12 +10,26 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+val envProperties = Properties().apply {
+  val envFile = rootProject.file(".env")
+  val fallbackFile = rootProject.file(".env.example")
+  when {
+    envFile.exists() -> envFile.inputStream().use { load(it) }
+    fallbackFile.exists() -> fallbackFile.inputStream().use { load(it) }
+  }
+}
+
+fun releaseAdmobProp(key: String, fallback: String): String {
+  val raw = System.getenv(key) ?: envProperties.getProperty(key) ?: fallback
+  return raw.trim().trim('"').ifEmpty { fallback }
+}
+
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.aegisfire.xgkl"
+    applicationId = "com.pawangunjkar.aegisfire"
     minSdk = 24
     targetSdk = 36
     versionCode = 1
@@ -42,11 +57,33 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       signingConfig = signingConfigs.getByName("release")
+
+      val appId = releaseAdmobProp("ADMOB_APP_ID", "ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY")
+      val bannerId = releaseAdmobProp("ADMOB_BANNER_ID", "ca-app-pub-XXXXXXXXXXXXXXXX/1111111111")
+      val interstitialId = releaseAdmobProp("ADMOB_INTERSTITIAL_ID", "ca-app-pub-XXXXXXXXXXXXXXXX/2222222222")
+      val rewardedId = releaseAdmobProp("ADMOB_REWARDED_ID", "ca-app-pub-XXXXXXXXXXXXXXXX/3333333333")
+
+      buildConfigField("String", "ADMOB_APP_ID", "\"$appId\"")
+      buildConfigField("String", "ADMOB_BANNER_ID", "\"$bannerId\"")
+      buildConfigField("String", "ADMOB_INTERSTITIAL_ID", "\"$interstitialId\"")
+      buildConfigField("String", "ADMOB_REWARDED_ID", "\"$rewardedId\"")
+      manifestPlaceholders["admobAppId"] = appId
     }
-    debug { signingConfig = signingConfigs.getByName("debugConfig") }
+    debug {
+      signingConfig = signingConfigs.getByName("debugConfig")
+
+      // Debug builds ALWAYS use Google's official test AdMob IDs
+      val testAppId = "ca-app-pub-3940256099942544~3347511713"
+      buildConfigField("String", "ADMOB_APP_ID", "\"$testAppId\"")
+      buildConfigField("String", "ADMOB_BANNER_ID", "\"ca-app-pub-3940256099942544/6300978111\"")
+      buildConfigField("String", "ADMOB_INTERSTITIAL_ID", "\"ca-app-pub-3940256099942544/1033173712\"")
+      buildConfigField("String", "ADMOB_REWARDED_ID", "\"ca-app-pub-3940256099942544/5224354917\"")
+      manifestPlaceholders["admobAppId"] = testAppId
+    }
   }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
@@ -68,7 +105,15 @@ android {
 secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
-  ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.addAll(
+    listOf(
+      "FIREBASE_APPCHECK_DEBUG_TOKEN",
+      "ADMOB_APP_ID",
+      "ADMOB_BANNER_ID",
+      "ADMOB_INTERSTITIAL_ID",
+      "ADMOB_REWARDED_ID"
+    )
+  )
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
@@ -118,6 +163,7 @@ dependencies {
   implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)
   implementation(libs.play.services.ads)
+  implementation(libs.user.messaging.platform)
   implementation(libs.billing.ktx)
   implementation(libs.play.review)
   implementation(libs.play.review.ktx)
