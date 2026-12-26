@@ -62,7 +62,7 @@ object SmsTransactionParser {
     )
 
     private val madeTransactionVerbRegex = Regex(
-        """(?i)\bmade\s+a\b[^.!?\n;]*\btransaction\b"""
+        """(?i)\bmade\s+an?\b.{0,60}?\btransaction\b"""
     )
 
     private val sentenceDisqualifierPatterns = listOf(
@@ -208,7 +208,7 @@ object SmsTransactionParser {
         val type = detectTransactionType(lower)
         val source = extractSourceName(cleaned, lower)
         val merchant = extractMerchant(cleaned, type, source)
-        val isCardBillPayment = isCardBillPaymentMessage(lower, type)
+        val isCardBillPayment = isCardBillPaymentMessage(completedText(cleaned), type)
         val category = if (isCardBillPayment) "Debt Payment" else inferCategory(lower, type, merchant)
         val fp = fingerprintFor(cleaned)
 
@@ -225,6 +225,9 @@ object SmsTransactionParser {
             isCardBillPayment = isCardBillPayment
         )
     }
+
+    private fun completedText(cleaned: String): String =
+        splitIntoSentences(cleaned).filter { isCompletedTransactionSentence(it) }.joinToString(" ").ifBlank { cleaned }.lowercase(Locale.US)
 
     private fun isCardBillPaymentMessage(lower: String, type: SmsTransactionType): Boolean {
         if (type != SmsTransactionType.CREDIT) return false
