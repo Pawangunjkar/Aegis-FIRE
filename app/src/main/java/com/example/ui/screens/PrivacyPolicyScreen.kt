@@ -178,7 +178,7 @@ fun PrivacyPolicyScreen(
                                 Text(
                                     text = "AEGIS FIRE • PRIVACY NOTICE",
                                     color = EmeraldGreen,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 1.2.sp
                                 )
@@ -201,7 +201,7 @@ fun PrivacyPolicyScreen(
                         Text(
                             text = "${stringResource(id = R.string.privacy_policy_effective_date)} • App v${BuildConfig.VERSION_NAME}",
                             color = TextMuted,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontFamily = FontFamily.Monospace
                         )
                     }

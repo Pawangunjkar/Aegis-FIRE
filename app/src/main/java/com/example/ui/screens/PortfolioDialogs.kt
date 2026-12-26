@@ -130,7 +130,7 @@ fun HoldingEditorDialog(
         },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                Text("ASSET CLASS", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Text("ASSET CLASS", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Spacer(Modifier.height(6.dp))
                 Row(
                     modifier = Modifier
@@ -200,7 +200,7 @@ fun HoldingEditorDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Track Units & Market Price", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                        Text("Best for stocks, mutual funds & bonds", color = TextMuted, fontSize = 10.sp)
+                        Text("Best for stocks, mutual funds & bonds", color = TextMuted, fontSize = 11.sp)
                     }
                     Switch(
                         checked = trackByUnits,
@@ -280,11 +280,11 @@ fun HoldingEditorDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column {
-                        Text("MARKET VALUE", color = TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text("MARKET VALUE", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Text(formatCurrency(previewMarket), color = TextPrimary, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("UNREALIZED P&L", color = TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text("UNREALIZED P&L", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Text(
                             text = "${if (previewPnL >= 0) "+" else ""}${formatCurrency(previewPnL)}",
                             color = if (previewPnL >= 0) EmeraldGreen else RoseCrimson,
@@ -312,7 +312,9 @@ fun HoldingEditorDialog(
                     value = returnPct,
                     min = 1f,
                     max = 22f,
-                    valueColor = EmeraldGreen
+                    valueColor = EmeraldGreen,
+                    exactValue = returnPct.toDouble(),
+                    onExactValue = { returnPct = it.toFloat().coerceIn(0f, 30f) }
                 ) { returnPct = it }
                 SliderInput(
                     label = "Tax Rate",
@@ -320,7 +322,9 @@ fun HoldingEditorDialog(
                     value = taxPct,
                     min = 0f,
                     max = 40f,
-                    valueColor = AmberGold
+                    valueColor = AmberGold,
+                    exactValue = taxPct.toDouble(),
+                    onExactValue = { taxPct = it.toFloat().coerceIn(0f, 50f) }
                 ) { taxPct = it }
             }
         },

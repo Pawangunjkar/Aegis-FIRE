@@ -81,7 +81,7 @@ fun SmsImportDialog(
         drafts = parseSmsInput(rawText)
     }
 
-    val actionableDrafts = drafts.filter { !it.isDuplicate && it.amount > 0.0 }
+    val actionableDrafts = drafts.filter { !it.isDuplicate && !it.isNotPayment && it.amount > 0.0 }
     val expenseCategoryOptions = remember(existingBudgetCategories) {
         (existingBudgetCategories + listOf(
             "Food & Dining",
@@ -125,7 +125,7 @@ fun SmsImportDialog(
                     Text(
                         text = "On-device parser • Zero READ_SMS permission",
                         color = EmeraldGreen,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -140,8 +140,8 @@ fun SmsImportDialog(
                 Text(
                     text = "Paste one or more bank/card/UPI alerts below, or share any SMS directly from your Messages app into Aegis FIRE. Expenses update matching budget categories; credits update monthly income & source totals.",
                     color = TextSecondary,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
                 )
 
                 Spacer(Modifier.height(10.dp))
@@ -209,7 +209,7 @@ fun SmsImportDialog(
                             } else {
                                 "e.g. Chase Card XX4521: You spent $64.50 at Trader Joe's..."
                             },
-                            fontSize = 11.sp
+                            fontSize = 12.sp
                         )
                     },
                     minLines = 3,
@@ -232,7 +232,7 @@ fun SmsImportDialog(
                 Text(
                     text = "DETECTED TRANSACTIONS (${drafts.size})",
                     color = TextSecondary,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp
                 )
@@ -253,7 +253,7 @@ fun SmsImportDialog(
                                 "No currency amount detected yet. Include a valid amount like $64.50, Rs. 840, or INR 2,150."
                             },
                             color = TextMuted,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             modifier = Modifier.padding(12.dp)
                         )
                     }
@@ -337,8 +337,9 @@ private fun ParsedSmsDraftCard(
     onSelectCategory: (String) -> Unit
 ) {
     val isCredit = draft.type == SmsTransactionType.CREDIT
+    val isInactive = draft.isDuplicate || draft.isNotPayment
     val accentColor = when {
-        draft.isDuplicate -> TextMuted
+        isInactive -> TextMuted
         isCredit -> EmeraldGreen
         else -> RoseCrimson
     }
@@ -350,7 +351,7 @@ private fun ParsedSmsDraftCard(
             .fillMaxWidth()
             .border(
                 1.dp,
-                if (draft.isDuplicate) Color.White.copy(alpha = 0.08f) else accentColor.copy(alpha = 0.35f),
+                if (isInactive) Color.White.copy(alpha = 0.08f) else accentColor.copy(alpha = 0.35f),
                 RoundedCornerShape(12.dp)
             )
     ) {
@@ -363,7 +364,7 @@ private fun ParsedSmsDraftCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = draft.merchant,
-                        color = if (draft.isDuplicate) TextMuted else TextPrimary,
+                        color = if (isInactive) TextMuted else TextPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
                     )
@@ -380,11 +381,25 @@ private fun ParsedSmsDraftCard(
                             Text(
                                 text = draft.sourceName,
                                 color = CyanAccent,
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
-                        if (draft.isDuplicate) {
+                        if (draft.isNotPayment) {
+                            Box(
+                                modifier = Modifier
+                                    .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .testTag("sms_not_payment_badge")
+                            ) {
+                                Text(
+                                    text = "Not a payment",
+                                    color = TextSecondary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        } else if (draft.isDuplicate) {
                             Box(
                                 modifier = Modifier
                                     .background(AmberGold.copy(alpha = 0.16f), RoundedCornerShape(6.dp))
@@ -393,7 +408,7 @@ private fun ParsedSmsDraftCard(
                                 Text(
                                     text = "ALREADY IMPORTED",
                                     color = AmberGold,
-                                    fontSize = 9.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -402,7 +417,7 @@ private fun ParsedSmsDraftCard(
                 }
 
                 Text(
-                    text = "${if (isCredit) "+" else "-"}${formatCurrency(draft.amount)}",
+                    text = if (draft.isNotPayment) "—" else "${if (isCredit) "+" else "-"}${formatCurrency(draft.amount)}",
                     color = accentColor,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
@@ -410,7 +425,7 @@ private fun ParsedSmsDraftCard(
                 )
             }
 
-            if (!draft.isDuplicate) {
+            if (!isInactive) {
                 Spacer(Modifier.height(6.dp))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -450,7 +465,7 @@ private fun ParsedSmsDraftCard(
                         FilterChip(
                             selected = selected,
                             onClick = { onSelectCategory(category) },
-                            label = { Text(category, fontSize = 10.sp) },
+                            label = { Text(category, fontSize = 11.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = AmberGold,
                                 selectedLabelColor = DeepObsidian,

@@ -142,7 +142,7 @@ fun TaxCalculatorSection(
             Text(
                 text = TaxYearConstants.labelForRegime(params.regime),
                 color = CyanAccent,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold
             )
@@ -214,7 +214,7 @@ fun TaxCalculatorSection(
                         Text(
                             text = "OLD VS NEW REGIME (${TaxYearConstants.INDIA_TAX_YEAR_LABEL})",
                             color = EmeraldGreen,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.9.sp
                         )
@@ -236,7 +236,7 @@ fun TaxCalculatorSection(
                             )
                             .padding(10.dp)
                     ) {
-                        Text("New Regime", color = TextSecondary, fontSize = 11.sp)
+                        Text("New Regime", color = TextSecondary, fontSize = 12.sp)
                         Text(fmtShort(comparison.newResult.totalTaxLiability), color = TextPrimary, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
                     Column(
@@ -250,7 +250,7 @@ fun TaxCalculatorSection(
                             )
                             .padding(10.dp)
                     ) {
-                        Text("Old Regime (80C)", color = TextSecondary, fontSize = 11.sp)
+                        Text("Old Regime (80C)", color = TextSecondary, fontSize = 12.sp)
                         Text(fmtShort(comparison.oldResult.totalTaxLiability), color = TextPrimary, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
                 }
@@ -295,6 +295,7 @@ fun TaxCalculatorSection(
             .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
+            val maxTypedMoney = if (isIndianTax) 10_000_000_000.0 else 1_000_000_000.0
             SliderInput(
                 label = "Gross Annual Income",
                 formattedValue = fmtShort(params.annualIncome),
@@ -302,9 +303,17 @@ fun TaxCalculatorSection(
                 min = 0f,
                 max = maxIncome,
                 valueColor = TextPrimary,
-                testTag = "tax_income_slider"
+                testTag = "tax_income_slider",
+                isMoney = true,
+                maxTypedValue = maxTypedMoney,
+                exactValue = params.annualIncome,
+                onExactValue = { typed ->
+                    val cur = viewModel.taxParams.value
+                    viewModel.updateTaxParams(cur.copy(annualIncome = typed))
+                }
             ) {
-                viewModel.updateTaxParams(params.copy(annualIncome = it.toDouble()))
+                val cur = viewModel.taxParams.value
+                viewModel.updateTaxParams(cur.copy(annualIncome = it.toDouble()))
             }
 
             if (params.regime != TaxRegime.IN_NEW) {
@@ -315,9 +324,16 @@ fun TaxCalculatorSection(
                     min = 0f,
                     max = maxRetirement,
                     valueColor = EmeraldGreen,
-                    testTag = "tax_retirement_deduction_slider"
+                    testTag = "tax_retirement_deduction_slider",
+                    maxTypedValue = maxRetirement.toDouble(),
+                    exactValue = params.retirementDeduction,
+                    onExactValue = { typed ->
+                        val cur = viewModel.taxParams.value
+                        viewModel.updateTaxParams(cur.copy(retirementDeduction = typed))
+                    }
                 ) {
-                    viewModel.updateTaxParams(params.copy(retirementDeduction = it.toDouble()))
+                    val cur = viewModel.taxParams.value
+                    viewModel.updateTaxParams(cur.copy(retirementDeduction = it.toDouble()))
                 }
 
                 SliderInput(
@@ -326,9 +342,16 @@ fun TaxCalculatorSection(
                     value = params.additionalInvestmentDeduction.toFloat().coerceAtMost(maxExtraDed),
                     min = 0f,
                     max = maxExtraDed,
-                    valueColor = CyanAccent
+                    valueColor = CyanAccent,
+                    maxTypedValue = maxExtraDed.toDouble(),
+                    exactValue = params.additionalInvestmentDeduction,
+                    onExactValue = { typed ->
+                        val cur = viewModel.taxParams.value
+                        viewModel.updateTaxParams(cur.copy(additionalInvestmentDeduction = typed))
+                    }
                 ) {
-                    viewModel.updateTaxParams(params.copy(additionalInvestmentDeduction = it.toDouble()))
+                    val cur = viewModel.taxParams.value
+                    viewModel.updateTaxParams(cur.copy(additionalInvestmentDeduction = it.toDouble()))
                 }
             } else {
                 Row(
@@ -343,7 +366,7 @@ fun TaxCalculatorSection(
                     Text(
                         text = "Tax Year 2026-27 New Regime: ₹75,000 standard deduction + 87A zero-tax rebate up to ₹12L taxable (with marginal relief).",
                         color = TextSecondary,
-                        fontSize = 11.sp
+                        fontSize = 12.sp
                     )
                 }
                 Spacer(Modifier.height(6.dp))
@@ -355,9 +378,18 @@ fun TaxCalculatorSection(
                 value = params.realizedCapitalGains.toFloat().coerceAtMost(maxCapGains),
                 min = 0f,
                 max = maxCapGains,
-                valueColor = AmberGold
+                valueColor = AmberGold,
+                testTag = "tax_capital_gains_slider",
+                isMoney = true,
+                maxTypedValue = maxTypedMoney,
+                exactValue = params.realizedCapitalGains,
+                onExactValue = { typed ->
+                    val cur = viewModel.taxParams.value
+                    viewModel.updateTaxParams(cur.copy(realizedCapitalGains = typed))
+                }
             ) {
-                viewModel.updateTaxParams(params.copy(realizedCapitalGains = it.toDouble()))
+                val cur = viewModel.taxParams.value
+                viewModel.updateTaxParams(cur.copy(realizedCapitalGains = it.toDouble()))
             }
 
             Spacer(Modifier.height(4.dp))
@@ -368,7 +400,7 @@ fun TaxCalculatorSection(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Apply Standard Deduction", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    Text("Reduces ordinary taxable base (${fmtShort(result.standardDeductionUsed)})", color = TextMuted, fontSize = 11.sp)
+                    Text("Reduces ordinary taxable base (${fmtShort(result.standardDeductionUsed)})", color = TextMuted, fontSize = 12.sp)
                 }
                 Switch(
                     checked = params.applyStandardDeduction,
@@ -388,7 +420,7 @@ fun TaxCalculatorSection(
                     Text(
                         text = if (params.longTermGains) "Preferential LTCG brackets applied" else "Short-term gains taxed at higher rates",
                         color = TextMuted,
-                        fontSize = 11.sp
+                        fontSize = 12.sp
                     )
                 }
                 Switch(
@@ -411,7 +443,7 @@ fun TaxCalculatorSection(
             .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text("PROGRESSIVE BRACKET BREAKDOWN", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Text("PROGRESSIVE BRACKET BREAKDOWN", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             Spacer(Modifier.height(10.dp))
 
             if (result.bracketBreakdown.isEmpty()) {
@@ -429,7 +461,7 @@ fun TaxCalculatorSection(
                                 text = "${fmtShort(slice.taxAmount)} on ${fmtShort(slice.taxableAmount)}",
                                 color = CyanAccent,
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }

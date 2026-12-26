@@ -98,7 +98,7 @@ fun AdvancedMonteCarloCard(
                     Text(
                         text = "MONTE CARLO ENGINE (${if (isProUnlocked) "PRO" else "FREE DEFAULT"})",
                         color = AmberGold,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.sp
                     )
@@ -150,7 +150,9 @@ fun AdvancedMonteCarloCard(
                     min = 5f,
                     max = 30f,
                     valueColor = CyanAccent,
-                    testTag = "mc_return_vol_slider"
+                    testTag = "mc_return_vol_slider",
+                    exactValue = settings.returnVolatility * 100.0,
+                    onExactValue = { onSettingsChanged(settings.copy(returnVolatility = (it / 100.0).coerceIn(0.01, 0.50))) }
                 ) {
                     onSettingsChanged(settings.copy(returnVolatility = (it.roundToInt() / 100.0)))
                 }
@@ -161,7 +163,9 @@ fun AdvancedMonteCarloCard(
                     min = 0f,
                     max = 6f,
                     valueColor = AmberGold,
-                    testTag = "mc_inflation_vol_slider"
+                    testTag = "mc_inflation_vol_slider",
+                    exactValue = settings.inflationVolatility * 100.0,
+                    onExactValue = { onSettingsChanged(settings.copy(inflationVolatility = (it / 100.0).coerceIn(0.0, 0.15))) }
                 ) {
                     onSettingsChanged(settings.copy(inflationVolatility = (it.roundToInt() / 100.0)))
                 }
@@ -170,7 +174,7 @@ fun AdvancedMonteCarloCard(
                 Text(
                     text = "Free tier runs 1,000 paths at 15% return volatility. Upgrade to Pro for 5,000 paths, custom return volatility, and inflation volatility.",
                     color = TextSecondary,
-                    fontSize = 11.sp
+                    fontSize = 12.sp
                 )
             }
         }
@@ -231,7 +235,7 @@ fun JsonBackupRestoreCard(
                 Text(
                     text = "FULL JSON BACKUP & RESTORE (PRO)",
                     color = AmberGold,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp
                 )
@@ -243,7 +247,7 @@ fun JsonBackupRestoreCard(
             Text(
                 text = "Save parameters, portfolio, debts, budgets, recurring rules, and saved scenarios to a single offline JSON file via the system picker.",
                 color = TextSecondary,
-                fontSize = 11.sp
+                fontSize = 12.sp
             )
             Spacer(Modifier.height(10.dp))
             Row(
@@ -342,7 +346,7 @@ fun JsonBackupRestoreCard(
                     Text(
                         text = "Proceeding overwrites current parameters, holdings, debts, budgets, recurring rules, and saved scenarios.",
                         color = TextMuted,
-                        fontSize = 11.sp
+                        fontSize = 12.sp
                     )
                 }
             },

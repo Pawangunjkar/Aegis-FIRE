@@ -173,7 +173,7 @@ fun DebtPayoffCalculatorSection(
                 Text(
                     text = if (option == DebtPayoffStrategy.AVALANCHE) "Highest APR first" else "Smallest balance first",
                     color = TextMuted,
-                    fontSize = 10.sp
+                    fontSize = 12.sp
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -197,7 +197,7 @@ fun DebtPayoffCalculatorSection(
                 "Snowball eliminates \"${firstPayoff.name}\" first in Month ${firstPayoff.payoffMonth}."
             else -> "Both strategies yield identical payoff timelines for your debts."
         }
-        Text(advantageText, color = CyanAccent, fontSize = 11.sp)
+        Text(advantageText, color = CyanAccent, fontSize = 12.sp)
     }
 
     // Debt Payoff Balance Curve
@@ -247,14 +247,18 @@ fun DebtPayoffCalculatorSection(
                 min = 0f,
                 max = maxExtra,
                 valueColor = EmeraldGreen,
-                testTag = "extra_debt_payment_slider"
+                testTag = "extra_debt_payment_slider",
+                isMoney = true,
+                maxTypedValue = if (isIndian) 10_000_000_000.0 else 1_000_000_000.0,
+                exactValue = extraPayment,
+                onExactValue = { viewModel.updateExtraDebtPayment(it.coerceAtLeast(0.0)) }
             ) {
                 viewModel.updateExtraDebtPayment(it.toDouble())
             }
             Text(
                 text = "Freed minimum payments automatically roll over into the next debt as each account is cleared.",
                 color = TextMuted,
-                fontSize = 11.sp
+                fontSize = 12.sp
             )
 
             Spacer(Modifier.height(10.dp))
@@ -267,11 +271,11 @@ fun DebtPayoffCalculatorSection(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("RECURRING CASHFLOW LINK", color = CyanAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                    Text("RECURRING CASHFLOW LINK", color = CyanAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
                     Text(
                         text = "Auto-Pay ${viewModel.formatShortCurrency(cashflowSummary.monthlyDebtAutoRepayment)}/mo • Net Surplus ${viewModel.formatShortCurrency(cashflowSummary.netMonthlyCashflow)}/mo",
                         color = TextSecondary,
-                        fontSize = 11.sp
+                        fontSize = 12.sp
                     )
                 }
             }
@@ -374,11 +378,25 @@ fun DebtPayoffCalculatorSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                .testTag("debt_empty_state_card")
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text("Debt-Free Baseline", color = EmeraldGreen, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 Spacer(Modifier.height(4.dp))
                 Text("Add a credit card, auto loan, personal loan, or mortgage above to model early repayment schedules.", color = TextMuted, fontSize = 12.sp)
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = { showAddDialog = true },
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("empty_add_debt_button")
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = DeepObsidian, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Add Debt", color = DeepObsidian, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
             }
         }
     } else {
@@ -415,7 +433,7 @@ fun DebtPayoffCalculatorSection(
                                     Text(
                                         text = if (summaryItem.priorityRank == 1) "#1 TARGET" else "#${summaryItem.priorityRank}",
                                         color = if (summaryItem.priorityRank == 1) DeepObsidian else CyanAccent,
-                                        fontSize = 10.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         fontFamily = FontFamily.Monospace
                                     )
@@ -426,7 +444,7 @@ fun DebtPayoffCalculatorSection(
                             Text(
                                 text = "${summaryItem.category} • ${String.format(Locale.US, "%.1f", summaryItem.annualApr * 100)}% APR • Min ${viewModel.formatShortCurrency(summaryItem.minimumPayment)}/mo",
                                 color = TextMuted,
-                                fontSize = 11.sp
+                                fontSize = 12.sp
                             )
                         }
                         Column(horizontalAlignment = Alignment.End) {

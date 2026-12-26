@@ -93,7 +93,7 @@ fun DailyTipCard(
                     Text(
                         text = "DAILY FINANCIAL WISDOM",
                         color = TextSecondary,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.1.sp
                     )
@@ -107,7 +107,7 @@ fun DailyTipCard(
                     Text(
                         text = "${tip.category.label.uppercase()} • #${tip.id}/${DailyTipProvider.curatedTips.size}",
                         color = CyanAccent,
-                        fontSize = 9.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )
@@ -131,7 +131,7 @@ fun DailyTipCard(
             Text(
                 text = "— ${tip.author}",
                 color = AmberGold,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
             )
 
@@ -170,7 +170,7 @@ fun DailyTipCard(
                 Text(
                     text = if (isBookmarked) "Saved to favorites" else "Offline daily briefing",
                     color = if (isBookmarked) AmberGold else TextMuted,
-                    fontSize = 11.sp
+                    fontSize = 12.sp
                 )
 
                 Row(verticalAlignment = Alignment.CenterVertically) {

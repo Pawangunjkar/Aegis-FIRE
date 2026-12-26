@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,9 +19,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Repeat
@@ -61,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.models.BudgetCategoryEntry
 import com.example.models.BudgetCategoryStatus
+import com.example.models.BudgetMonthRecord
 import com.example.models.SmsLedgerSummary
 import com.example.models.SmsTransactionEntry
 import com.example.models.SmsTransactionType
@@ -76,7 +81,9 @@ import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import java.text.SimpleDateFormat
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
@@ -93,19 +100,26 @@ fun BudgetPlannerSection(
     val smsEntries by viewModel.smsEntries.collectAsState()
     val smsLedgerSummary by viewModel.smsLedgerSummary.collectAsState()
     val incomingSharedSmsText by viewModel.incomingSharedSmsText.collectAsState()
+    val currentBudgetMonth by viewModel.currentBudgetMonth.collectAsState()
+    val budgetHistory by viewModel.budgetHistory.collectAsState()
 
     var showAddDialog by remember { mutableStateOf(false) }
     var editingCategory by remember { mutableStateOf<BudgetCategoryEntry?>(null) }
     var showSmsImportDialog by remember { mutableStateOf(false) }
     var prefillSmsText by remember { mutableStateOf("") }
     var showAllSmsEntries by remember { mutableStateOf(false) }
-    var customIncomeText by remember(customIncome) {
-        val formatted = if (customIncome % 1.0 == 0.0) {
-            customIncome.toLong().toString()
-        } else {
-            String.format(Locale.US, "%.2f", customIncome).trimEnd('0').trimEnd('.')
+    var showPreviousMonths by remember { mutableStateOf(false) }
+    var expandedHistoryMonth by remember { mutableStateOf<String?>(null) }
+    var customIncomeText by remember {
+        mutableStateOf(formatBudgetIncomeDecimal(customIncome))
+    }
+
+    LaunchedEffect(customIncome) {
+        val parsed = customIncomeText.toDoubleOrNull()
+        val matchesParsed = parsed != null && abs(parsed - customIncome) < 0.005
+        if (!matchesParsed && !(customIncome == 0.0 && customIncomeText.isEmpty())) {
+            customIncomeText = formatBudgetIncomeDecimal(customIncome)
         }
-        mutableStateOf(formatted)
     }
 
     LaunchedEffect(incomingSharedSmsText) {
@@ -118,6 +132,40 @@ fun BudgetPlannerSection(
     }
 
     val quickStep = if (isIndian) 1_000.0 else 50.0
+
+    // Current Budget Month Header
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "MONTHLY BUDGET",
+            color = TextSecondary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.sp
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .background(CyanAccent.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                .border(1.dp, CyanAccent.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
+                .padding(horizontal = 10.dp, vertical = 4.dp)
+                .testTag("budget_current_month_label")
+        ) {
+            Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(14.dp))
+            Text(
+                text = formatYearMonthLabel(currentBudgetMonth),
+                color = CyanAccent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
 
     // 2x2 KPI Overview
     Row(modifier = Modifier.fillMaxWidth()) {
@@ -181,7 +229,7 @@ fun BudgetPlannerSection(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("INCOME & RECURRING SYNC", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text("INCOME & RECURRING SYNC", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = if (useRecurringIncome) {
@@ -214,10 +262,12 @@ fun BudgetPlannerSection(
                     value = customIncomeText,
                     onValueChange = { raw ->
                         val clean = raw.filter { it.isDigit() || it == '.' }
-                        customIncomeText = clean
-                        val parsed = clean.toDoubleOrNull()
-                        if (parsed != null) {
-                            viewModel.updateBudgetIncomeSettings(context, useRecurringIncome = false, customMonthlyIncome = parsed)
+                        if (clean.count { it == '.' } <= 1) {
+                            customIncomeText = clean
+                            val parsed = clean.toDoubleOrNull()
+                            if (parsed != null) {
+                                viewModel.updateBudgetIncomeSettings(context, useRecurringIncome = false, customMonthlyIncome = parsed)
+                            }
                         }
                     },
                     label = { Text("Custom Monthly Take-Home Income") },
@@ -248,12 +298,12 @@ fun BudgetPlannerSection(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Recurring: ${viewModel.formatShortCurrency(summary.totalRecurringExpenses)}", color = CyanAccent, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                Text("Variable: ${viewModel.formatShortCurrency(summary.totalManualSpending)}", color = AmberGold, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                Text("Recurring: ${viewModel.formatShortCurrency(summary.totalRecurringExpenses)}", color = CyanAccent, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                Text("Variable: ${viewModel.formatShortCurrency(summary.totalManualSpending)}", color = AmberGold, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                 Text(
                     text = if (summary.overBudgetCount == 0) "All On Track" else "${summary.overBudgetCount} Over Limit",
                     color = if (summary.overBudgetCount == 0) EmeraldGreen else RoseCrimson,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -305,6 +355,7 @@ fun BudgetPlannerSection(
     SmsBankAlertLedgerCard(
         smsEntries = smsEntries,
         ledgerSummary = smsLedgerSummary,
+        currentBudgetMonth = currentBudgetMonth,
         showAllEntries = showAllSmsEntries,
         onToggleShowAll = { showAllSmsEntries = !showAllSmsEntries },
         formatCurrency = viewModel::formatCurrency,
@@ -319,6 +370,21 @@ fun BudgetPlannerSection(
         }
     )
 
+    if (budgetHistory.isNotEmpty()) {
+        Spacer(Modifier.height(14.dp))
+        PreviousBudgetMonthsCard(
+            history = budgetHistory,
+            isExpanded = showPreviousMonths,
+            expandedMonthKey = expandedHistoryMonth,
+            formatCurrency = viewModel::formatCurrency,
+            formatShort = viewModel::formatShortCurrency,
+            onToggleExpanded = { showPreviousMonths = !showPreviousMonths },
+            onToggleMonth = { ym ->
+                expandedHistoryMonth = if (expandedHistoryMonth == ym) null else ym
+            }
+        )
+    }
+
     Spacer(Modifier.height(14.dp))
     Text("CATEGORY BUDGETS & SAVING TARGETS (${summary.categories.size})", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
     Spacer(Modifier.height(8.dp))
@@ -330,14 +396,47 @@ fun BudgetPlannerSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                .testTag("budget_empty_state_card")
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text("No Budget Categories Defined", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Spacer(Modifier.height(4.dp))
                 Text("Tap Add Category to organize monthly spending caps, track variable expenses, and set saving targets.", color = TextMuted, fontSize = 12.sp)
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = { showAddDialog = true },
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("empty_add_budget_category_button")
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = DeepObsidian, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Add Category", color = DeepObsidian, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
             }
         }
     } else {
+        if (summary.totalBudgetedLimit <= 0.0 && summary.totalEffectiveSpending <= 0.0) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = SurfaceCard),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .border(1.dp, CyanAccent.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                    .testTag("budget_zero_prompt_card")
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(
+                        text = "Your budget starts fresh for ${formatYearMonthLabel(currentBudgetMonth)}. Tap edit or + / Paste Bank SMS to set your spending caps and log expenses.",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
         summary.categories.forEach { status ->
             BudgetCategoryCard(
                 status = status,
@@ -399,6 +498,7 @@ fun BudgetPlannerSection(
 private fun SmsBankAlertLedgerCard(
     smsEntries: List<SmsTransactionEntry>,
     ledgerSummary: SmsLedgerSummary,
+    currentBudgetMonth: String,
     showAllEntries: Boolean,
     onToggleShowAll: () -> Unit,
     formatCurrency: (Double) -> String,
@@ -447,7 +547,7 @@ private fun SmsBankAlertLedgerCard(
                     Text(
                         text = "OFFLINE • NO READ_SMS",
                         color = EmeraldGreen,
-                        fontSize = 9.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -457,8 +557,8 @@ private fun SmsBankAlertLedgerCard(
             Text(
                 text = "Paste or share bank, card, and UPI alerts from Messages to fulfill monthly expenses, credits, and per-source totals on-device.",
                 color = TextSecondary,
-                fontSize = 11.sp,
-                lineHeight = 16.sp
+                fontSize = 12.sp,
+                lineHeight = 17.sp
             )
 
             Spacer(Modifier.height(10.dp))
@@ -497,19 +597,19 @@ private fun SmsBankAlertLedgerCard(
                         color = EmeraldGreen,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp
+                        fontSize = 12.sp
                     )
                     Text(
                         text = "Expenses: -${formatShort(ledgerSummary.totalExpenses)}",
                         color = RoseCrimson,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp
+                        fontSize = 12.sp
                     )
                     Text(
                         text = "${ledgerSummary.entryCount} Alert(s)",
                         color = TextMuted,
-                        fontSize = 11.sp
+                        fontSize = 12.sp
                     )
                 }
 
@@ -517,7 +617,7 @@ private fun SmsBankAlertLedgerCard(
                 Text(
                     text = "SOURCE BREAKDOWN (${ledgerSummary.sourceBreakdowns.size})",
                     color = TextSecondary,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.8.sp
                 )
@@ -547,7 +647,7 @@ private fun SmsBankAlertLedgerCard(
                                 text = "${src.transactionCount} tx • Net ${if (src.netFlow >= 0) "+" else "-"}${formatCurrency(kotlin.math.abs(src.netFlow))}",
                                 color = if (src.netFlow >= 0) EmeraldGreen else AmberGold,
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -559,25 +659,27 @@ private fun SmsBankAlertLedgerCard(
                             Text(
                                 text = "Cr +${formatShort(src.totalCredits)}",
                                 color = EmeraldGreen,
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace
                             )
                             Text(
                                 text = "Exp -${formatShort(src.totalExpenses)}",
                                 color = RoseCrimson,
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace
                             )
                         }
                     }
                 }
+            }
 
+            if (smsEntries.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
                 val visibleEntries = if (showAllEntries) smsEntries else smsEntries.take(6)
                 Text(
                     text = "IMPORTED SMS ENTRIES (${smsEntries.size})",
                     color = TextSecondary,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.8.sp
                 )
@@ -585,6 +687,7 @@ private fun SmsBankAlertLedgerCard(
 
                 visibleEntries.forEach { entry ->
                     val isCredit = entry.type == SmsTransactionType.CREDIT
+                    val isPreviousMonth = entry.yearMonth.isNotBlank() && entry.yearMonth != currentBudgetMonth
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -600,10 +703,11 @@ private fun SmsBankAlertLedgerCard(
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
+                            val monthTag = if (isPreviousMonth) " • ${formatYearMonthLabel(entry.yearMonth, short = true)}" else ""
                             Text(
-                                text = "${entry.sourceName} • ${entry.category}",
+                                text = "${entry.sourceName} • ${entry.category}$monthTag",
                                 color = TextMuted,
-                                fontSize = 10.sp
+                                fontSize = 11.sp
                             )
                         }
                         Text(
@@ -639,8 +743,129 @@ private fun SmsBankAlertLedgerCard(
                         Text(
                             text = if (showAllEntries) "Show fewer" else "Show all (${smsEntries.size})",
                             color = CyanAccent,
-                            fontSize = 11.sp
+                            fontSize = 12.sp
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviousBudgetMonthsCard(
+    history: List<BudgetMonthRecord>,
+    isExpanded: Boolean,
+    expandedMonthKey: String?,
+    formatCurrency: (Double) -> String,
+    formatShort: (Double) -> String,
+    onToggleExpanded: () -> Unit,
+    onToggleMonth: (String) -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = SurfaceCard),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
+            .testTag("budget_previous_months_card")
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .clickable(onClick = onToggleExpanded)
+                    .testTag("previous_months_toggle"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = AmberGold, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = "Previous months (${history.size})",
+                        color = TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Icon(
+                    imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = if (isExpanded) "Collapse previous months" else "Expand previous months",
+                    tint = TextSecondary
+                )
+            }
+
+            if (isExpanded) {
+                Spacer(Modifier.height(8.dp))
+                history.forEach { record ->
+                    val monthExpanded = expandedMonthKey == record.yearMonth
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .background(SurfaceElevated, RoundedCornerShape(12.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(12.dp))
+                            .clickable { onToggleMonth(record.yearMonth) }
+                            .padding(12.dp)
+                            .testTag("budget_history_row_${record.yearMonth}")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = formatYearMonthLabel(record.yearMonth),
+                                    color = TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "${record.categories.size} categories • Income ${formatShort(record.monthlyIncome)}",
+                                    color = TextMuted,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = "${formatShort(record.totalSpent)} / ${formatShort(record.totalLimit)}",
+                                    color = if (record.totalLimit > 0.0 && record.totalSpent > record.totalLimit) RoseCrimson else EmeraldGreen,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                                Text(
+                                    text = if (monthExpanded) "Hide categories" else "View categories",
+                                    color = CyanAccent,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+
+                        if (monthExpanded && record.categories.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            record.categories.forEach { cat ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(cat.name, color = TextSecondary, fontSize = 12.sp)
+                                    Text(
+                                        text = "${formatCurrency(cat.spent)} / ${formatCurrency(cat.monthlyLimit)}",
+                                        color = if (cat.monthlyLimit > 0.0 && cat.spent > cat.monthlyLimit) RoseCrimson else TextPrimary,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -743,7 +968,7 @@ private fun BudgetCategoryCard(
                             Text(
                                 text = if (entry.isEssential) "ESSENTIAL" else "FLEX",
                                 color = if (entry.isEssential) CyanAccent else AmberGold,
-                                fontSize = 9.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace
                             )
@@ -757,7 +982,7 @@ private fun BudgetCategoryCard(
                             Text(
                                 text = "${status.matchingRecurringCount} recurring (${formatShort(status.recurringCommitted)}/mo) + ${formatShort(entry.manualSpending)} var",
                                 color = TextMuted,
-                                fontSize = 11.sp
+                                fontSize = 12.sp
                             )
                         }
                     } else {
@@ -765,7 +990,7 @@ private fun BudgetCategoryCard(
                         Text(
                             text = "Variable spend: ${formatShort(entry.manualSpending)}",
                             color = TextMuted,
-                            fontSize = 11.sp
+                            fontSize = 12.sp
                         )
                     }
                 }
@@ -778,14 +1003,15 @@ private fun BudgetCategoryCard(
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
                     )
+                    val remainingText = when {
+                        entry.monthlyLimit <= 0.0 -> "No limit set"
+                        status.remainingBudget >= 0.0 -> "${formatShort(status.remainingBudget)} left"
+                        else -> "Over by ${formatShort(-status.remainingBudget)}"
+                    }
                     Text(
-                        text = if (status.remainingBudget >= 0.0) {
-                            "${formatShort(status.remainingBudget)} left"
-                        } else {
-                            "Over by ${formatShort(-status.remainingBudget)}"
-                        },
-                        color = if (status.remainingBudget >= 0.0) TextSecondary else RoseCrimson,
-                        fontSize = 10.sp
+                        text = remainingText,
+                        color = if (entry.monthlyLimit <= 0.0 || status.remainingBudget >= 0.0) TextSecondary else RoseCrimson,
+                        fontSize = 11.sp
                     )
                 }
             }
@@ -827,7 +1053,7 @@ private fun BudgetCategoryCard(
                         Text(
                             text = "Saving Target: ${formatShort(status.projectedCategorySavings)} / ${formatShort(entry.savingTarget)}",
                             color = if (targetAchieved) EmeraldGreen else TextSecondary,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
                         )
                     }
@@ -835,7 +1061,7 @@ private fun BudgetCategoryCard(
                         text = "${(status.savingTargetProgress * 100).roundToInt()}%",
                         color = if (targetAchieved) EmeraldGreen else AmberGold,
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -888,5 +1114,25 @@ private fun BudgetCategoryCard(
                 }
             }
         }
+    }
+}
+
+private fun formatBudgetIncomeDecimal(amount: Double): String {
+    return if (amount % 1.0 == 0.0) {
+        amount.toLong().toString()
+    } else {
+        String.format(Locale.US, "%.2f", amount).trimEnd('0').trimEnd('.')
+    }
+}
+
+private fun formatYearMonthLabel(yearMonth: String, short: Boolean = false): String {
+    if (yearMonth.isBlank()) return ""
+    return try {
+        val parser = SimpleDateFormat("yyyy-MM", Locale.US)
+        val parsed = parser.parse(yearMonth) ?: return yearMonth
+        val pattern = if (short) "MMM yyyy" else "MMMM yyyy"
+        SimpleDateFormat(pattern, Locale.US).format(parsed)
+    } catch (_: Exception) {
+        yearMonth
     }
 }

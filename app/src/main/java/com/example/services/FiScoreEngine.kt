@@ -32,6 +32,7 @@ object FiScoreEngine {
         val trackedAccountDebt = debtAccounts.sumOf { it.balance.coerceAtLeast(0.0) }
         val totalDebt = maxOf(trackedAccountDebt, portfolioSummary.totalLiabilities.coerceAtLeast(0.0))
         val effectivePeakDebt = maxOf(peakDebtBalance, totalDebt)
+        val hasAssetsOrDebt = currentAssets > 0.0 || debtAccounts.isNotEmpty() || portfolioSummary.totalLiabilities > 0.0
         val netWorth = (currentAssets - totalDebt).coerceAtLeast(0.0)
 
         // 1. Portfolio Sub-Score (0..450)
@@ -47,22 +48,24 @@ object FiScoreEngine {
         val portfolioScore = (fireProgressPts + diversificationPts + positiveNetWorthPts + sipMomentumPts).coerceIn(0, 450)
 
         // 2. Debt Freedom Sub-Score (0..300)
-        val debtReductionRatio = if (effectivePeakDebt > 0.0) {
-            ((effectivePeakDebt - totalDebt) / effectivePeakDebt).coerceIn(0.0, 1.0)
-        } else {
-            1.0
+        val debtReductionRatio = when {
+            !hasAssetsOrDebt -> 0.0
+            effectivePeakDebt > 0.0 -> ((effectivePeakDebt - totalDebt) / effectivePeakDebt).coerceIn(0.0, 1.0)
+            else -> 1.0
         }
-        val zeroHighApr = debtAccounts.none { it.balance > 0.0 && it.annualApr >= 0.15 }
-        val debtFreePts = if (totalDebt <= 0.01) {
-            300
-        } else {
-            val solvencyRatio = (currentAssets / (currentAssets + totalDebt)).coerceIn(0.0, 1.0)
-            val solvencyPts = (solvencyRatio * 140.0).roundToInt()
-            val paydownPts = (debtReductionRatio * 110.0).roundToInt()
-            val aprBonus = if (zeroHighApr) 30 else 0
-            val totalMin = debtAccounts.filter { it.balance > 0.0 }.sumOf { it.minimumPayment }.coerceAtLeast(1.0)
-            val extraEffortPts = ((extraDebtPayment / (totalMin * 0.5)).coerceIn(0.0, 1.0) * 20.0).roundToInt()
-            (solvencyPts + paydownPts + aprBonus + extraEffortPts).coerceIn(0, 295)
+        val zeroHighApr = hasAssetsOrDebt && debtAccounts.none { it.balance > 0.0 && it.annualApr >= 0.15 }
+        val debtFreePts = when {
+            !hasAssetsOrDebt -> 0
+            totalDebt <= 0.01 -> 300
+            else -> {
+                val solvencyRatio = (currentAssets / (currentAssets + totalDebt)).coerceIn(0.0, 1.0)
+                val solvencyPts = (solvencyRatio * 140.0).roundToInt()
+                val paydownPts = (debtReductionRatio * 110.0).roundToInt()
+                val aprBonus = if (zeroHighApr) 30 else 0
+                val totalMin = debtAccounts.filter { it.balance > 0.0 }.sumOf { it.minimumPayment }.coerceAtLeast(1.0)
+                val extraEffortPts = ((extraDebtPayment / (totalMin * 0.5)).coerceIn(0.0, 1.0) * 20.0).roundToInt()
+                (solvencyPts + paydownPts + aprBonus + extraEffortPts).coerceIn(0, 295)
+            }
         }
 
         // 3. Cashflow & Savings Discipline Sub-Score (0..250)
@@ -139,9 +142,17 @@ object FiScoreEngine {
                 description = "Pay down at least 10% from your peak tracked debt balance.",
                 category = FiAchievementCategory.DEBT,
                 points = 70,
-                progress = if (totalDebt <= 0.01) 1.0 else (debtReductionRatio / 0.10).coerceIn(0.0, 1.0),
-                progressLabel = if (totalDebt <= 0.01) "Debt-Free" else "${String.format(Locale.US, "%.0f", debtReductionRatio * 100)}% paid",
-                isUnlocked = totalDebt <= 0.01 || debtReductionRatio >= 0.10
+                progress = when {
+                    !hasAssetsOrDebt -> 0.0
+                    totalDebt <= 0.01 -> 1.0
+                    else -> (debtReductionRatio / 0.10).coerceIn(0.0, 1.0)
+                },
+                progressLabel = when {
+                    !hasAssetsOrDebt -> "No data"
+                    totalDebt <= 0.01 -> "Debt-Free"
+                    else -> "${String.format(Locale.US, "%.0f", debtReductionRatio * 100)}% paid"
+                },
+                isUnlocked = hasAssetsOrDebt && (totalDebt <= 0.01 || debtReductionRatio >= 0.10)
             ),
             FiAchievement(
                 id = "high_apr_slayer",
@@ -150,7 +161,11 @@ object FiScoreEngine {
                 category = FiAchievementCategory.DEBT,
                 points = 90,
                 progress = if (zeroHighApr) 1.0 else 0.0,
-                progressLabel = if (zeroHighApr) "Cleared" else "High-APR active",
+                progressLabel = when {
+                    !hasAssetsOrDebt -> "No data"
+                    zeroHighApr -> "Cleared"
+                    else -> "High-APR active"
+                },
                 isUnlocked = zeroHighApr
             ),
             FiAchievement(
@@ -159,9 +174,17 @@ object FiScoreEngine {
                 description = "Bring total balances across all debt accounts and liabilities to zero.",
                 category = FiAchievementCategory.DEBT,
                 points = 140,
-                progress = if (totalDebt <= 0.01) 1.0 else debtReductionRatio,
-                progressLabel = if (totalDebt <= 0.01) "Zero Debt" else "${String.format(Locale.US, "%.0f", debtReductionRatio * 100)}% cleared",
-                isUnlocked = totalDebt <= 0.01
+                progress = when {
+                    !hasAssetsOrDebt -> 0.0
+                    totalDebt <= 0.01 -> 1.0
+                    else -> debtReductionRatio
+                },
+                progressLabel = when {
+                    !hasAssetsOrDebt -> "No data"
+                    totalDebt <= 0.01 -> "Zero Debt"
+                    else -> "${String.format(Locale.US, "%.0f", debtReductionRatio * 100)}% cleared"
+                },
+                isUnlocked = hasAssetsOrDebt && totalDebt <= 0.01
             ),
             FiAchievement(
                 id = "target_saver",
@@ -208,7 +231,8 @@ object FiScoreEngine {
             debtReductionRatio = debtReductionRatio,
             unlockedCount = achievements.count { it.isUnlocked },
             totalAchievements = achievements.size,
-            achievements = achievements
+            achievements = achievements,
+            hasAssetsOrDebt = hasAssetsOrDebt
         )
     }
 }

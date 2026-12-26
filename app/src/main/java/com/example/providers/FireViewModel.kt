@@ -11,6 +11,8 @@ import com.example.models.AppTab
 import com.example.models.AssetHolding
 import com.example.models.AssetType
 import com.example.models.BudgetCategoryEntry
+import com.example.models.BudgetCategorySnapshot
+import com.example.models.BudgetMonthRecord
 import com.example.models.BudgetPlanSummary
 import com.example.models.CalculatorMode
 import com.example.models.CashflowExecutionLog
@@ -102,6 +104,12 @@ class FireViewModel : ViewModel() {
     private val _showFirstLaunchDisclaimer = MutableStateFlow(false)
     val showFirstLaunchDisclaimer: StateFlow<Boolean> = _showFirstLaunchDisclaimer.asStateFlow()
 
+    private val _showSetupScreen = MutableStateFlow(false)
+    val showSetupScreen: StateFlow<Boolean> = _showSetupScreen.asStateFlow()
+
+    private val _sampleDataActive = MutableStateFlow(false)
+    val sampleDataActive: StateFlow<Boolean> = _sampleDataActive.asStateFlow()
+
     private val _shouldShowSmartPaywall = MutableStateFlow(false)
     val shouldShowSmartPaywall: StateFlow<Boolean> = _shouldShowSmartPaywall.asStateFlow()
 
@@ -166,10 +174,10 @@ class FireViewModel : ViewModel() {
     val inflationResult: StateFlow<InflationImpactResult> = _inflationResult.asStateFlow()
 
     // Debt Payoff state
-    private val _debtAccounts = MutableStateFlow(defaultDebtAccounts(isIndian = localeIsIndia))
+    private val _debtAccounts = MutableStateFlow<List<DebtAccount>>(emptyList())
     val debtAccounts: StateFlow<List<DebtAccount>> = _debtAccounts.asStateFlow()
 
-    private val _extraDebtPayment = MutableStateFlow(if (localeIsIndia) 8_750.0 else 350.0)
+    private val _extraDebtPayment = MutableStateFlow(0.0)
     val extraDebtPayment: StateFlow<Double> = _extraDebtPayment.asStateFlow()
 
     private val _debtStrategy = MutableStateFlow(DebtPayoffStrategy.AVALANCHE)
@@ -195,7 +203,7 @@ class FireViewModel : ViewModel() {
     val retirementPlanResult: StateFlow<RetirementPlanResult> = _retirementPlanResult.asStateFlow()
 
     // Multi-Asset Portfolio & Net Worth state
-    private val _holdings = MutableStateFlow(defaultHoldings(isIndian = localeIsIndia))
+    private val _holdings = MutableStateFlow<List<AssetHolding>>(emptyList())
     val holdings: StateFlow<List<AssetHolding>> = _holdings.asStateFlow()
 
     private val _liabilities = MutableStateFlow<List<LiabilityItem>>(emptyList())
@@ -210,7 +218,7 @@ class FireViewModel : ViewModel() {
     val portfolioSummary: StateFlow<PortfolioSummary> = _portfolioSummary.asStateFlow()
 
     // Recurring Transaction Scheduler state
-    private val _recurringTransactions = MutableStateFlow(defaultRecurringTransactions(isIndian = localeIsIndia))
+    private val _recurringTransactions = MutableStateFlow<List<RecurringTransaction>>(emptyList())
     val recurringTransactions: StateFlow<List<RecurringTransaction>> = _recurringTransactions.asStateFlow()
 
     private val _cashflowLogs = MutableStateFlow<List<CashflowExecutionLog>>(emptyList())
@@ -222,13 +230,13 @@ class FireViewModel : ViewModel() {
     val cashflowSummary: StateFlow<RecurringCashflowSummary> = _cashflowSummary.asStateFlow()
 
     // Monthly Budget Planner state
-    private val _budgetCategories = MutableStateFlow(defaultBudgetCategories(isIndian = localeIsIndia))
+    private val _budgetCategories = MutableStateFlow(emptyBudgetCategories())
     val budgetCategories: StateFlow<List<BudgetCategoryEntry>> = _budgetCategories.asStateFlow()
 
     private val _useRecurringBudgetIncome = MutableStateFlow(true)
     val useRecurringBudgetIncome: StateFlow<Boolean> = _useRecurringBudgetIncome.asStateFlow()
 
-    private val _customBudgetIncome = MutableStateFlow(if (localeIsIndia) 187_500.0 else 7_500.0)
+    private val _customBudgetIncome = MutableStateFlow(0.0)
     val customBudgetIncome: StateFlow<Double> = _customBudgetIncome.asStateFlow()
 
     private val _budgetSummary = MutableStateFlow(
@@ -252,7 +260,7 @@ class FireViewModel : ViewModel() {
     val incomingSharedSmsText: StateFlow<String?> = _incomingSharedSmsText.asStateFlow()
 
     // Financial Independence Score & Gamification state
-    private var peakDebtBalance: Double = _debtAccounts.value.sumOf { it.balance }
+    private var peakDebtBalance: Double = 0.0
     private val _fiScoreSummary = MutableStateFlow(
         FiScoreEngine.calculateScore(
             portfolioSummary = _portfolioSummary.value,
@@ -268,10 +276,18 @@ class FireViewModel : ViewModel() {
     )
     val fiScoreSummary: StateFlow<FiScoreSummary> = _fiScoreSummary.asStateFlow()
 
+    private val _currentBudgetMonth = MutableStateFlow(RecurringTransactionEngine.currentYearMonth())
+    val currentBudgetMonth: StateFlow<String> = _currentBudgetMonth.asStateFlow()
+
+    private val _budgetHistory = MutableStateFlow<List<BudgetMonthRecord>>(emptyList())
+    val budgetHistory: StateFlow<List<BudgetMonthRecord>> = _budgetHistory.asStateFlow()
+
     private var appContext: Context? = null
     private var savePlannerInputsJob: Job? = null
     private var isHydrating: Boolean = false
     private var hasPromptedFirstMilestoneReview: Boolean = false
+    private var exampleBaselineModified: Boolean = false
+    private var lastFireParamsBeforePreset: FireParameters? = null
     private val _recentAchievementUnlock = MutableStateFlow<FiAchievement?>(null)
     val recentAchievementUnlock: StateFlow<FiAchievement?> = _recentAchievementUnlock.asStateFlow()
 
@@ -307,6 +323,8 @@ class FireViewModel : ViewModel() {
     private val logListAdapter = moshi.adapter<List<CashflowExecutionLog>>(logListType)
     private val budgetListType = Types.newParameterizedType(List::class.java, BudgetCategoryEntry::class.java)
     private val budgetListAdapter = moshi.adapter<List<BudgetCategoryEntry>>(budgetListType)
+    private val budgetHistoryListType = Types.newParameterizedType(List::class.java, BudgetMonthRecord::class.java)
+    private val budgetHistoryListAdapter = moshi.adapter<List<BudgetMonthRecord>>(budgetHistoryListType)
     private val smsEntryListType = Types.newParameterizedType(List::class.java, SmsTransactionEntry::class.java)
     private val smsEntryListAdapter = moshi.adapter<List<SmsTransactionEntry>>(smsEntryListType)
     private val plannerInputsAdapter = moshi.adapter(PlannerInputs::class.java)
@@ -360,7 +378,12 @@ class FireViewModel : ViewModel() {
         scheduleSavePlannerInputs()
     }
 
+    fun updateFireParameters(transform: (FireParameters) -> FireParameters) {
+        updateParameters(transform(_parameters.value))
+    }
+
     fun applyFirePreset(name: String) {
+        lastFireParamsBeforePreset = _parameters.value
         val isIn = _isIndianCurrency.value
         val preset = when (name) {
             "Lean" -> FireParameters(
@@ -401,6 +424,13 @@ class FireViewModel : ViewModel() {
             )
         }
         updateParameters(preset)
+    }
+
+    fun undoFirePreset(): Boolean {
+        val previous = lastFireParamsBeforePreset ?: return false
+        lastFireParamsBeforePreset = null
+        updateParameters(previous)
+        return true
     }
 
     fun changeCurrency(
@@ -482,11 +512,27 @@ class FireViewModel : ViewModel() {
                 _recurringTransactions.value = _recurringTransactions.value.map {
                     it.copy(amount = (it.amount * factor).coerceAtLeast(0.0))
                 }
+                _cashflowLogs.value = _cashflowLogs.value.map {
+                    it.copy(amount = (it.amount * factor).coerceAtLeast(0.0))
+                }
                 _budgetCategories.value = _budgetCategories.value.map {
                     it.copy(
                         monthlyLimit = (it.monthlyLimit * factor).coerceAtLeast(0.0),
                         manualSpending = (it.manualSpending * factor).coerceAtLeast(0.0),
                         savingTarget = (it.savingTarget * factor).coerceAtLeast(0.0)
+                    )
+                }
+                _budgetHistory.value = _budgetHistory.value.map { record ->
+                    record.copy(
+                        monthlyIncome = (record.monthlyIncome * factor).coerceAtLeast(0.0),
+                        totalLimit = (record.totalLimit * factor).coerceAtLeast(0.0),
+                        totalSpent = (record.totalSpent * factor).coerceAtLeast(0.0),
+                        categories = record.categories.map { cat ->
+                            cat.copy(
+                                monthlyLimit = (cat.monthlyLimit * factor).coerceAtLeast(0.0),
+                                spent = (cat.spent * factor).coerceAtLeast(0.0)
+                            )
+                        }
                     )
                 }
                 _customBudgetIncome.value = (_customBudgetIncome.value * factor).coerceAtLeast(0.0)
@@ -496,8 +542,31 @@ class FireViewModel : ViewModel() {
                         rawMessage = ""
                     )
                 }
-                _smsLedgerSummary.value = SmsTransactionParser.summarizeLedger(_smsEntries.value)
+                refreshSmsLedgerSummaryForCurrentMonth()
                 peakDebtBalance = (peakDebtBalance * factor).coerceAtLeast(0.0)
+
+                if (targetCtx != null) {
+                    val profilePrefs = targetCtx.getSharedPreferences(PREFS_PROFILES, Context.MODE_PRIVATE)
+                    val fireAdapter = moshi.adapter(FireParameters::class.java)
+                    val profileEditor = profilePrefs.edit()
+                    profilePrefs.all.keys.forEach { name ->
+                        val rawJson = profilePrefs.getString(name, null)
+                        if (rawJson != null) {
+                            try {
+                                fireAdapter.fromJson(rawJson)?.let { saved ->
+                                    val converted = saved.copy(
+                                        currentSavings = (saved.currentSavings * factor).coerceAtLeast(0.0),
+                                        monthlySip = (saved.monthlySip * factor).coerceAtLeast(0.0),
+                                        monthlyExpense = (saved.monthlyExpense * factor).coerceAtLeast(0.0)
+                                    )
+                                    profileEditor.putString(name, fireAdapter.toJson(converted))
+                                }
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }
+                    profileEditor.apply()
+                }
             }
 
             val currentTax = _taxParams.value
@@ -532,8 +601,10 @@ class FireViewModel : ViewModel() {
                 persistLiabilities(targetCtx)
                 persistDebtAccounts(targetCtx)
                 persistRecurringTransactions(targetCtx)
+                persistCashflowLogs(targetCtx)
                 persistBudgetState(targetCtx)
                 persistSmsEntries(targetCtx)
+                refreshSavedProfiles(targetCtx)
                 targetCtx.getSharedPreferences(PREFS_PORTFOLIO, Context.MODE_PRIVATE)
                     .edit()
                     .putString(KEY_PEAK_DEBT_BALANCE, peakDebtBalance.toString())
@@ -683,8 +754,11 @@ class FireViewModel : ViewModel() {
         scheduleSavePlannerInputs()
     }
 
-    fun syncRetirementPlanToFire() {
+    fun syncRetirementPlanToFire(): Boolean {
         val rp = _retirementPlanParams.value
+        if (rp.targetMonthlyExpensesToday <= 0.0) {
+            return false
+        }
         val res = _retirementPlanResult.value
         val current = _parameters.value
         updateParameters(
@@ -698,6 +772,7 @@ class FireViewModel : ViewModel() {
                 monthlySip = res.requiredMonthlySip.coerceAtLeast(0.0)
             )
         )
+        return true
     }
 
     // Portfolio & Net Worth actions
@@ -710,6 +785,11 @@ class FireViewModel : ViewModel() {
 
         isHydrating = true
         try {
+            val setupDone = prefs.getBoolean(KEY_SETUP_DONE, false)
+            _sampleDataActive.value = prefs.getBoolean(KEY_SAMPLE_DATA_ACTIVE, false)
+            exampleBaselineModified = prefs.getBoolean(KEY_EXAMPLE_MODIFIED, false)
+            _showSetupScreen.value = !setupDone
+
             // 1. Load PlannerInputs FIRST before holdings/debts/budget so currency & parameters apply everywhere
             val plannerJson = prefs.getString(KEY_PLANNER_INPUTS, null)
             if (plannerJson != null) {
@@ -732,7 +812,7 @@ class FireViewModel : ViewModel() {
                         _inflationParams.value = parsedInputs.inflationParams ?: defaultInflationParams(effectiveIndian)
                         _taxParams.value = parsedInputs.taxParams ?: defaultTaxParams(effectiveIndian)
                         _retirementPlanParams.value = parsedInputs.retirementPlanParams ?: defaultRetirementParams(effectiveIndian)
-                        _extraDebtPayment.value = (parsedInputs.extraDebtPayment ?: if (effectiveIndian) 8_750.0 else 350.0).coerceAtLeast(0.0)
+                        _extraDebtPayment.value = (parsedInputs.extraDebtPayment ?: 0.0).coerceAtLeast(0.0)
                         _debtStrategy.value = parsedInputs.debtStrategy ?: DebtPayoffStrategy.AVALANCHE
                         _portfolioProjectionYears.value = (parsedInputs.portfolioProjectionYears ?: 10).coerceIn(1, 40)
                     }
@@ -740,19 +820,15 @@ class FireViewModel : ViewModel() {
                 }
             }
 
-            val effectiveIndian = _isIndianCurrency.value
-
             val json = prefs.getString(KEY_HOLDINGS, null)
             if (json != null) {
                 try {
                     val parsed = holdingListAdapter.fromJson(json)
-                    if (!parsed.isNullOrEmpty()) {
+                    if (parsed != null) {
                         _holdings.value = parsed
                     }
                 } catch (_: Exception) {
                 }
-            } else if (plannerJson != null) {
-                _holdings.value = defaultHoldings(effectiveIndian)
             }
 
             val liabilitiesJson = prefs.getString(KEY_LIABILITIES, null)
@@ -775,8 +851,6 @@ class FireViewModel : ViewModel() {
                     }
                 } catch (_: Exception) {
                 }
-            } else if (plannerJson != null) {
-                _debtAccounts.value = defaultDebtAccounts(effectiveIndian)
             }
 
             val recurringJson = prefs.getString(KEY_RECURRING, null)
@@ -788,8 +862,6 @@ class FireViewModel : ViewModel() {
                     }
                 } catch (_: Exception) {
                 }
-            } else if (plannerJson != null) {
-                _recurringTransactions.value = defaultRecurringTransactions(effectiveIndian)
             }
 
             val logsJson = prefs.getString(KEY_CASHFLOW_LOGS, null)
@@ -812,8 +884,17 @@ class FireViewModel : ViewModel() {
                     }
                 } catch (_: Exception) {
                 }
-            } else if (plannerJson != null) {
-                _budgetCategories.value = defaultBudgetCategories(effectiveIndian)
+            }
+
+            val historyJson = prefs.getString(KEY_BUDGET_HISTORY, null)
+            if (historyJson != null) {
+                try {
+                    val parsedHistory = budgetHistoryListAdapter.fromJson(historyJson)
+                    if (parsedHistory != null) {
+                        _budgetHistory.value = parsedHistory.sortedByDescending { it.yearMonth }.take(MAX_BUDGET_HISTORY_MONTHS)
+                    }
+                } catch (_: Exception) {
+                }
             }
 
             val smsJson = prefs.getString(KEY_SMS_ENTRIES, null)
@@ -826,7 +907,6 @@ class FireViewModel : ViewModel() {
                             if (entry.rawMessage.isEmpty()) entry else entry.copy(rawMessage = "")
                         }
                         _smsEntries.value = cleanedSms
-                        _smsLedgerSummary.value = SmsTransactionParser.summarizeLedger(cleanedSms)
                         if (hadRawMessage) {
                             prefs.edit().putString(KEY_SMS_ENTRIES, smsEntryListAdapter.toJson(cleanedSms)).apply()
                         }
@@ -838,8 +918,7 @@ class FireViewModel : ViewModel() {
             if (prefs.contains(KEY_BUDGET_USE_RECURRING_INCOME)) {
                 _useRecurringBudgetIncome.value = prefs.getBoolean(KEY_BUDGET_USE_RECURRING_INCOME, true)
             }
-            val defaultIncome = if (effectiveIndian) 187_500.0 else 7_500.0
-            _customBudgetIncome.value = readDoublePref(prefs, KEY_BUDGET_CUSTOM_INCOME, defaultIncome).coerceAtLeast(0.0)
+            _customBudgetIncome.value = readDoublePref(prefs, KEY_BUDGET_CUSTOM_INCOME, 0.0).coerceAtLeast(0.0)
 
             val loadedDebtFloor = maxOf(
                 _debtAccounts.value.sumOf { it.balance.coerceAtLeast(0.0) },
@@ -864,14 +943,21 @@ class FireViewModel : ViewModel() {
             if (cachedPro) {
                 _proState.value = _proState.value.copy(isProUnlocked = true)
             }
+
+            checkOrRolloverBudgetMonth(applicationContext)
+            refreshSmsLedgerSummaryForCurrentMonth()
             initBilling(applicationContext)
-            processDueRecurringTransactions(context = applicationContext, requireAutoExecuteFlag = true)
+            if (!_sampleDataActive.value) {
+                processDueRecurringTransactions(context = applicationContext, requireAutoExecuteFlag = true)
+            }
             recalculateAllCalculators()
             recalculateFire(emitUnlockEvent = false)
             recalculateCashflow()
             recalculateDebtPayoff()
             recalculatePortfolio()
             recalculateFiScore(emitUnlockEvent = false)
+            _recentAchievementUnlock.value = null
+            _pendingInAppReviewMilestone.value = null
         } finally {
             isHydrating = false
         }
@@ -996,6 +1082,7 @@ class FireViewModel : ViewModel() {
         } else {
             _recurringTransactions.value + transaction.copy(id = UUID.randomUUID().toString())
         }
+        markExampleDataModified(context)
         persistRecurringTransactions(context)
         recalculateCashflow()
     }
@@ -1004,12 +1091,14 @@ class FireViewModel : ViewModel() {
         _recurringTransactions.value = _recurringTransactions.value.map {
             if (it.id == transactionId) it.copy(isActive = !it.isActive) else it
         }
+        markExampleDataModified(context)
         persistRecurringTransactions(context)
         recalculateCashflow()
     }
 
     fun removeRecurringTransaction(context: Context, transactionId: String) {
         _recurringTransactions.value = _recurringTransactions.value.filterNot { it.id == transactionId }
+        markExampleDataModified(context)
         persistRecurringTransactions(context)
         recalculateCashflow()
     }
@@ -1020,6 +1109,10 @@ class FireViewModel : ViewModel() {
         yearMonth: String = RecurringTransactionEngine.currentYearMonth(),
         dayOfMonth: Int = RecurringTransactionEngine.currentDayOfMonth()
     ): Int {
+        if (requireAutoExecuteFlag && _sampleDataActive.value) {
+            recalculateCashflow(yearMonth, dayOfMonth)
+            return 0
+        }
         val outcome = RecurringTransactionEngine.processDueTransactions(
             transactions = _recurringTransactions.value,
             holdings = _holdings.value,
@@ -1105,6 +1198,7 @@ class FireViewModel : ViewModel() {
         } else {
             _budgetCategories.value + category.copy(id = UUID.randomUUID().toString())
         }
+        markExampleDataModified(context)
         persistBudgetState(context)
         recalculateBudget()
     }
@@ -1117,12 +1211,14 @@ class FireViewModel : ViewModel() {
                 entry
             }
         }
+        markExampleDataModified(context)
         persistBudgetState(context)
         recalculateBudget()
     }
 
     fun removeBudgetCategory(context: Context, categoryId: String) {
         _budgetCategories.value = _budgetCategories.value.filterNot { it.id == categoryId }
+        markExampleDataModified(context)
         persistBudgetState(context)
         recalculateBudget()
     }
@@ -1134,6 +1230,7 @@ class FireViewModel : ViewModel() {
     ) {
         _useRecurringBudgetIncome.value = useRecurringIncome
         _customBudgetIncome.value = customMonthlyIncome.coerceAtLeast(0.0)
+        markExampleDataModified(context)
         persistBudgetState(context)
         recalculateBudget()
     }
@@ -1171,9 +1268,10 @@ class FireViewModel : ViewModel() {
         val seenFingerprints = _smsEntries.value.map { it.fingerprint }.toMutableSet()
         val updatedCategories = _budgetCategories.value.toMutableList()
         val newEntries = mutableListOf<SmsTransactionEntry>()
+        val targetMonth = _currentBudgetMonth.value
 
         drafts.forEach { draft ->
-            if (draft.isDuplicate || draft.amount <= 0.0 || !seenFingerprints.add(draft.fingerprint)) {
+            if (draft.isDuplicate || draft.isNotPayment || draft.amount <= 0.0 || !seenFingerprints.add(draft.fingerprint)) {
                 return@forEach
             }
             val cleanCategory = draft.suggestedCategory.trim().ifBlank {
@@ -1228,7 +1326,8 @@ class FireViewModel : ViewModel() {
                     sourceName = cleanSource,
                     merchant = cleanMerchant,
                     category = cleanCategory,
-                    appliedBudgetCategoryId = appliedBudgetCategoryId
+                    appliedBudgetCategoryId = appliedBudgetCategoryId,
+                    yearMonth = targetMonth
                 )
             )
         }
@@ -1237,7 +1336,8 @@ class FireViewModel : ViewModel() {
 
         _budgetCategories.value = updatedCategories
         _smsEntries.value = newEntries + _smsEntries.value
-        _smsLedgerSummary.value = SmsTransactionParser.summarizeLedger(_smsEntries.value)
+        markExampleDataModified(context)
+        refreshSmsLedgerSummaryForCurrentMonth()
         persistBudgetState(context)
         persistSmsEntries(context)
         recalculateBudget()
@@ -1246,7 +1346,8 @@ class FireViewModel : ViewModel() {
 
     fun removeSmsEntry(context: Context, entryId: String) {
         val target = _smsEntries.value.firstOrNull { it.id == entryId } ?: return
-        if (target.type == SmsTransactionType.EXPENSE && !target.appliedBudgetCategoryId.isNullOrBlank()) {
+        val isCurrentMonthEntry = target.yearMonth == _currentBudgetMonth.value
+        if (isCurrentMonthEntry && target.type == SmsTransactionType.EXPENSE && !target.appliedBudgetCategoryId.isNullOrBlank()) {
             _budgetCategories.value = _budgetCategories.value.map { entry ->
                 if (entry.id == target.appliedBudgetCategoryId) {
                     entry.copy(manualSpending = (entry.manualSpending - target.amount).coerceAtLeast(0.0))
@@ -1257,18 +1358,95 @@ class FireViewModel : ViewModel() {
             persistBudgetState(context)
         }
         _smsEntries.value = _smsEntries.value.filterNot { it.id == entryId }
-        _smsLedgerSummary.value = SmsTransactionParser.summarizeLedger(_smsEntries.value)
+        markExampleDataModified(context)
+        refreshSmsLedgerSummaryForCurrentMonth()
         persistSmsEntries(context)
         recalculateBudget()
     }
 
+    private fun refreshSmsLedgerSummaryForCurrentMonth() {
+        val activeMonth = _currentBudgetMonth.value
+        val scopedEntries = _smsEntries.value.filter { it.yearMonth == activeMonth }
+        _smsLedgerSummary.value = SmsTransactionParser.summarizeLedger(scopedEntries)
+    }
+
+    fun checkOrRolloverBudgetMonth(
+        context: Context,
+        targetYearMonth: String = RecurringTransactionEngine.currentYearMonth()
+    ): Boolean {
+        val ctx = context.applicationContext
+        val prefs = ctx.getSharedPreferences(PREFS_PORTFOLIO, Context.MODE_PRIVATE)
+        val savedMonth = prefs.getString(KEY_BUDGET_MONTH, null)
+        if (savedMonth.isNullOrBlank()) {
+            _currentBudgetMonth.value = targetYearMonth
+            prefs.edit().putString(KEY_BUDGET_MONTH, targetYearMonth).apply()
+            refreshSmsLedgerSummaryForCurrentMonth()
+            return false
+        }
+        if (savedMonth == targetYearMonth) {
+            _currentBudgetMonth.value = savedMonth
+            refreshSmsLedgerSummaryForCurrentMonth()
+            return false
+        }
+
+        // Archive only the saved old month; do not invent empty intermediate months
+        val oldSmsCredits = _smsEntries.value
+            .filter { it.type == SmsTransactionType.CREDIT && it.yearMonth == savedMonth }
+            .sumOf { it.amount }
+        val oldSummary = BudgetEngine.calculateBudgetSummary(
+            categories = _budgetCategories.value,
+            recurringTransactions = _recurringTransactions.value,
+            useRecurringIncome = _useRecurringBudgetIncome.value,
+            customMonthlyIncome = _customBudgetIncome.value,
+            extraCredits = oldSmsCredits
+        )
+        val snapshotRecord = BudgetMonthRecord(
+            yearMonth = savedMonth,
+            monthlyIncome = oldSummary.monthlyIncome,
+            totalLimit = oldSummary.totalBudgetedLimit,
+            totalSpent = oldSummary.totalEffectiveSpending,
+            categories = oldSummary.categories.map {
+                BudgetCategorySnapshot(
+                    name = it.entry.name,
+                    monthlyLimit = it.entry.monthlyLimit,
+                    spent = it.effectiveSpent
+                )
+            }
+        )
+        _budgetHistory.value = (listOf(snapshotRecord) + _budgetHistory.value.filterNot { it.yearMonth == savedMonth })
+            .sortedByDescending { it.yearMonth }
+            .take(MAX_BUDGET_HISTORY_MONTHS)
+
+        _budgetCategories.value = _budgetCategories.value.map { it.copy(manualSpending = 0.0) }
+        _currentBudgetMonth.value = targetYearMonth
+        refreshSmsLedgerSummaryForCurrentMonth()
+        persistBudgetState(ctx)
+        recalculateBudget()
+        return true
+    }
+
+    fun onAppResumed(context: Context): Int {
+        val ctx = context.applicationContext
+        checkOrRolloverBudgetMonth(ctx)
+        refreshProOnResume(ctx)
+        return if (!_sampleDataActive.value) {
+            processDueRecurringTransactions(context = ctx, requireAutoExecuteFlag = true)
+        } else {
+            0
+        }
+    }
+
     private fun recalculateBudget() {
+        val activeMonth = _currentBudgetMonth.value
+        val currentMonthSmsCredits = _smsEntries.value
+            .filter { it.type == SmsTransactionType.CREDIT && it.yearMonth == activeMonth }
+            .sumOf { it.amount }
         _budgetSummary.value = BudgetEngine.calculateBudgetSummary(
             categories = _budgetCategories.value,
             recurringTransactions = _recurringTransactions.value,
             useRecurringIncome = _useRecurringBudgetIncome.value,
             customMonthlyIncome = _customBudgetIncome.value,
-            extraCredits = _smsLedgerSummary.value.totalCredits
+            extraCredits = currentMonthSmsCredits
         )
         recalculateFiScore()
     }
@@ -1310,7 +1488,8 @@ class FireViewModel : ViewModel() {
         )
         _fiScoreSummary.value = updated
 
-        if (emitUnlockEvent && !isHydrating) {
+        val suppressEvents = isHydrating || _showSetupScreen.value || _sampleDataActive.value || _showFirstLaunchDisclaimer.value
+        if (emitUnlockEvent && !suppressEvents) {
             val newlyUnlocked = updated.achievements.firstOrNull {
                 it.isUnlocked && !previousUnlockedIds.contains(it.id)
             }
@@ -1399,6 +1578,8 @@ class FireViewModel : ViewModel() {
             .putString(KEY_BUDGET_CATEGORIES, budgetListAdapter.toJson(_budgetCategories.value))
             .putBoolean(KEY_BUDGET_USE_RECURRING_INCOME, _useRecurringBudgetIncome.value)
             .putString(KEY_BUDGET_CUSTOM_INCOME, _customBudgetIncome.value.toString())
+            .putString(KEY_BUDGET_MONTH, _currentBudgetMonth.value)
+            .putString(KEY_BUDGET_HISTORY, budgetHistoryListAdapter.toJson(_budgetHistory.value))
             .apply()
     }
 
@@ -1425,12 +1606,14 @@ class FireViewModel : ViewModel() {
         } else {
             _debtAccounts.value + account.copy(id = UUID.randomUUID().toString())
         }
+        markExampleDataModified(context)
         persistDebtAccounts(context)
         recalculateDebtPayoff()
     }
 
     fun removeDebtAccount(context: Context, accountId: String) {
         _debtAccounts.value = _debtAccounts.value.filterNot { it.id == accountId }
+        markExampleDataModified(context)
         persistDebtAccounts(context)
         recalculateDebtPayoff()
     }
@@ -1452,6 +1635,7 @@ class FireViewModel : ViewModel() {
         }
         if (imported.isNotEmpty()) {
             _debtAccounts.value = _debtAccounts.value + imported
+            markExampleDataModified(context)
             persistDebtAccounts(context)
             recalculateDebtPayoff()
         }
@@ -1498,6 +1682,7 @@ class FireViewModel : ViewModel() {
         } else {
             _holdings.value + holding.copy(id = UUID.randomUUID().toString())
         }
+        markExampleDataModified(context)
         persistHoldings(context)
         recalculatePortfolio()
     }
@@ -1515,12 +1700,14 @@ class FireViewModel : ViewModel() {
                 h.copy(currentValue = safeVal)
             }
         }
+        markExampleDataModified(context)
         persistHoldings(context)
         recalculatePortfolio()
     }
 
     fun removeHolding(context: Context, holdingId: String) {
         _holdings.value = _holdings.value.filterNot { it.id == holdingId }
+        markExampleDataModified(context)
         persistHoldings(context)
         recalculatePortfolio()
     }
@@ -1532,12 +1719,14 @@ class FireViewModel : ViewModel() {
         } else {
             _liabilities.value + liability.copy(id = UUID.randomUUID().toString())
         }
+        markExampleDataModified(context)
         persistLiabilities(context)
         recalculatePortfolio()
     }
 
     fun removeLiability(context: Context, liabilityId: String) {
         _liabilities.value = _liabilities.value.filterNot { it.id == liabilityId }
+        markExampleDataModified(context)
         persistLiabilities(context)
         recalculatePortfolio()
     }
@@ -1557,6 +1746,7 @@ class FireViewModel : ViewModel() {
             )
             else -> defaultHoldings(_isIndianCurrency.value)
         }
+        markExampleDataModified(context)
         persistHoldings(context)
         recalculatePortfolio()
     }
@@ -1805,7 +1995,9 @@ class FireViewModel : ViewModel() {
             customBudgetIncome = _customBudgetIncome.value,
             smsEntries = _smsEntries.value.map { it.copy(rawMessage = "") },
             bookmarkedTipIds = _bookmarkedTipIds.value.sorted(),
-            savedProfiles = profilesMap
+            savedProfiles = profilesMap,
+            budgetMonth = _currentBudgetMonth.value,
+            budgetHistory = _budgetHistory.value
         )
         return JsonBackupService.serializeBackup(backup)
     }
@@ -1834,7 +2026,7 @@ class FireViewModel : ViewModel() {
             _inflationParams.value = inputs?.inflationParams ?: defaultInflationParams(isIndian)
             _taxParams.value = inputs?.taxParams ?: defaultTaxParams(isIndian)
             _retirementPlanParams.value = inputs?.retirementPlanParams ?: defaultRetirementParams(isIndian)
-            _extraDebtPayment.value = (inputs?.extraDebtPayment ?: if (isIndian) 8_750.0 else 350.0).coerceAtLeast(0.0)
+            _extraDebtPayment.value = (inputs?.extraDebtPayment ?: 0.0).coerceAtLeast(0.0)
             _debtStrategy.value = inputs?.debtStrategy ?: DebtPayoffStrategy.AVALANCHE
             _portfolioProjectionYears.value = (inputs?.portfolioProjectionYears ?: 10).coerceIn(1, 40)
 
@@ -1846,9 +2038,14 @@ class FireViewModel : ViewModel() {
             _budgetCategories.value = backup.budgetCategories
             _useRecurringBudgetIncome.value = backup.useRecurringBudgetIncome
             _customBudgetIncome.value = backup.customBudgetIncome.coerceAtLeast(0.0)
+            _currentBudgetMonth.value = backup.budgetMonth?.takeIf { it.isNotBlank() }
+                ?: RecurringTransactionEngine.currentYearMonth()
+            _budgetHistory.value = backup.budgetHistory
+                .sortedByDescending { it.yearMonth }
+                .take(MAX_BUDGET_HISTORY_MONTHS)
             val cleanedSms = backup.smsEntries.map { it.copy(rawMessage = "") }
             _smsEntries.value = cleanedSms
-            _smsLedgerSummary.value = SmsTransactionParser.summarizeLedger(cleanedSms)
+            refreshSmsLedgerSummaryForCurrentMonth()
             _bookmarkedTipIds.value = backup.bookmarkedTipIds.toSet()
 
             val restoredDebtFloor = maxOf(
@@ -1856,6 +2053,10 @@ class FireViewModel : ViewModel() {
                 backup.liabilities.sumOf { it.balance.coerceAtLeast(0.0) }
             )
             peakDebtBalance = maxOf(backup.peakDebtBalance ?: 0.0, restoredDebtFloor)
+
+            _showSetupScreen.value = false
+            _sampleDataActive.value = false
+            exampleBaselineModified = false
 
             persistPlannerInputs(appCtx)
             persistHoldings(appCtx)
@@ -1870,6 +2071,9 @@ class FireViewModel : ViewModel() {
             portfolioPrefs.edit()
                 .putString(KEY_PEAK_DEBT_BALANCE, peakDebtBalance.toString())
                 .putString(KEY_BOOKMARKED_TIPS, backup.bookmarkedTipIds.joinToString(","))
+                .putBoolean(KEY_SETUP_DONE, true)
+                .putBoolean(KEY_SAMPLE_DATA_ACTIVE, false)
+                .putBoolean(KEY_EXAMPLE_MODIFIED, false)
                 .apply()
 
             val profilePrefs = appCtx.getSharedPreferences(PREFS_PROFILES, Context.MODE_PRIVATE)
@@ -1887,10 +2091,322 @@ class FireViewModel : ViewModel() {
             recalculateDebtPayoff()
             recalculatePortfolio()
             recalculateFiScore(emitUnlockEvent = false)
+            _recentAchievementUnlock.value = null
+            _pendingInAppReviewMilestone.value = null
         } finally {
             isHydrating = false
         }
     }
+
+    // Initial Setup & Example Mode Flows
+    fun applyCustomSetup(
+        context: Context,
+        isIndianCurrency: Boolean,
+        currentAge: Int,
+        targetAge: Int,
+        monthlyExpense: Double,
+        currentSavings: Double,
+        monthlySip: Double
+    ) {
+        val appCtx = context.applicationContext
+        appContext = appCtx
+        savePlannerInputsJob?.cancel()
+        savePlannerInputsJob = null
+        isHydrating = true
+        try {
+            val safeAge = currentAge.coerceIn(18, 85)
+            val safeTargetAge = targetAge.coerceIn(safeAge + 1, 95)
+            val safeExpense = monthlyExpense.coerceAtLeast(0.0)
+            val safeSavings = currentSavings.coerceAtLeast(0.0)
+            val safeSip = monthlySip.coerceAtLeast(0.0)
+
+            _isIndianCurrency.value = isIndianCurrency
+            _parameters.value = defaultFireParameters(isIndianCurrency).copy(
+                currentAge = safeAge,
+                targetAge = safeTargetAge,
+                currentSavings = safeSavings,
+                monthlySip = safeSip,
+                monthlyExpense = safeExpense
+            )
+            _monteCarloSettings.value = MonteCarloSettings()
+            _sipParams.value = defaultSipParams(isIndianCurrency)
+            _ppfParams.value = PpfParams()
+            _epfParams.value = EpfParams()
+            _swpParams.value = defaultSwpParams(isIndianCurrency)
+            _fdParams.value = defaultFdParams(isIndianCurrency)
+            _goalParams.value = defaultGoalParams(isIndianCurrency)
+            _inflationParams.value = defaultInflationParams(isIndianCurrency)
+            _taxParams.value = defaultTaxParams(isIndianCurrency)
+
+            val defaultRet = defaultRetirementParams(isIndianCurrency)
+            val safeRetAge = defaultRet.retirementAge.coerceAtLeast(safeAge + 1).coerceAtMost(95)
+            val safeLife = defaultRet.lifeExpectancy.coerceAtLeast(safeRetAge + 1)
+            _retirementPlanParams.value = defaultRet.copy(
+                currentAge = safeAge,
+                retirementAge = safeRetAge,
+                lifeExpectancy = safeLife,
+                currentRetirementSavings = safeSavings,
+                targetMonthlyExpensesToday = safeExpense
+            )
+
+            _holdings.value = emptyList()
+            _liabilities.value = emptyList()
+            _debtAccounts.value = emptyList()
+            _extraDebtPayment.value = 0.0
+            _debtStrategy.value = DebtPayoffStrategy.AVALANCHE
+            _portfolioProjectionYears.value = 10
+            _recurringTransactions.value = emptyList()
+            _cashflowLogs.value = emptyList()
+            _budgetCategories.value = emptyBudgetCategories()
+            _useRecurringBudgetIncome.value = true
+            _customBudgetIncome.value = 0.0
+            _currentBudgetMonth.value = RecurringTransactionEngine.currentYearMonth()
+            _budgetHistory.value = emptyList()
+            _smsEntries.value = emptyList()
+            refreshSmsLedgerSummaryForCurrentMonth()
+            peakDebtBalance = 0.0
+
+            _showSetupScreen.value = false
+            _sampleDataActive.value = false
+            exampleBaselineModified = false
+
+            persistPlannerInputs(appCtx)
+            persistHoldings(appCtx)
+            persistLiabilities(appCtx)
+            persistDebtAccounts(appCtx)
+            persistRecurringTransactions(appCtx)
+            persistCashflowLogs(appCtx)
+            persistBudgetState(appCtx)
+            persistSmsEntries(appCtx)
+
+            val prefs = appCtx.getSharedPreferences(PREFS_PORTFOLIO, Context.MODE_PRIVATE)
+            prefs.edit()
+                .putBoolean(KEY_SETUP_DONE, true)
+                .putBoolean(KEY_SAMPLE_DATA_ACTIVE, false)
+                .putBoolean(KEY_EXAMPLE_MODIFIED, false)
+                .putString(KEY_PEAK_DEBT_BALANCE, "0.0")
+                .apply()
+
+            recalculateAllCalculators()
+            recalculateFire(emitUnlockEvent = false)
+            recalculateCashflow()
+            recalculateDebtPayoff()
+            recalculatePortfolio()
+            recalculateFiScore(emitUnlockEvent = false)
+            _recentAchievementUnlock.value = null
+            _pendingInAppReviewMilestone.value = null
+        } finally {
+            isHydrating = false
+        }
+    }
+
+    fun chooseExampleMode(context: Context, isIndianCurrency: Boolean = _isIndianCurrency.value) {
+        val appCtx = context.applicationContext
+        appContext = appCtx
+        savePlannerInputsJob?.cancel()
+        savePlannerInputsJob = null
+        isHydrating = true
+        try {
+            _isIndianCurrency.value = isIndianCurrency
+            _parameters.value = defaultFireParameters(isIndianCurrency)
+            _monteCarloSettings.value = MonteCarloSettings()
+            _sipParams.value = defaultSipParams(isIndianCurrency)
+            _ppfParams.value = PpfParams()
+            _epfParams.value = EpfParams()
+            _swpParams.value = defaultSwpParams(isIndianCurrency)
+            _fdParams.value = defaultFdParams(isIndianCurrency)
+            _goalParams.value = defaultGoalParams(isIndianCurrency)
+            _inflationParams.value = defaultInflationParams(isIndianCurrency)
+            _taxParams.value = defaultTaxParams(isIndianCurrency)
+            _retirementPlanParams.value = defaultRetirementParams(isIndianCurrency)
+            _extraDebtPayment.value = if (isIndianCurrency) 8_750.0 else 350.0
+            _debtStrategy.value = DebtPayoffStrategy.AVALANCHE
+            _portfolioProjectionYears.value = 10
+
+            _holdings.value = defaultHoldings(isIndianCurrency)
+            _liabilities.value = emptyList()
+            _debtAccounts.value = defaultDebtAccounts(isIndianCurrency)
+            _recurringTransactions.value = defaultRecurringTransactions(isIndianCurrency)
+            _cashflowLogs.value = emptyList()
+            _budgetCategories.value = defaultBudgetCategories(isIndianCurrency)
+            _useRecurringBudgetIncome.value = true
+            _customBudgetIncome.value = if (isIndianCurrency) 187_500.0 else 7_500.0
+            _currentBudgetMonth.value = RecurringTransactionEngine.currentYearMonth()
+            _budgetHistory.value = emptyList()
+            _smsEntries.value = emptyList()
+            refreshSmsLedgerSummaryForCurrentMonth()
+            peakDebtBalance = _debtAccounts.value.sumOf { it.balance.coerceAtLeast(0.0) }
+
+            _showSetupScreen.value = false
+            _sampleDataActive.value = true
+            exampleBaselineModified = false
+
+            persistPlannerInputs(appCtx)
+            persistHoldings(appCtx)
+            persistLiabilities(appCtx)
+            persistDebtAccounts(appCtx)
+            persistRecurringTransactions(appCtx)
+            persistCashflowLogs(appCtx)
+            persistBudgetState(appCtx)
+            persistSmsEntries(appCtx)
+
+            val prefs = appCtx.getSharedPreferences(PREFS_PORTFOLIO, Context.MODE_PRIVATE)
+            prefs.edit()
+                .putBoolean(KEY_SETUP_DONE, true)
+                .putBoolean(KEY_SAMPLE_DATA_ACTIVE, true)
+                .putBoolean(KEY_EXAMPLE_MODIFIED, false)
+                .putString(KEY_PEAK_DEBT_BALANCE, peakDebtBalance.toString())
+                .apply()
+
+            recalculateAllCalculators()
+            recalculateFire(emitUnlockEvent = false)
+            recalculateCashflow()
+            recalculateDebtPayoff()
+            recalculatePortfolio()
+            recalculateFiScore(emitUnlockEvent = false)
+            _recentAchievementUnlock.value = null
+            _pendingInAppReviewMilestone.value = null
+        } finally {
+            isHydrating = false
+        }
+    }
+
+    fun reopenSetupFromSampleBanner() {
+        _showSetupScreen.value = true
+    }
+
+    fun closeSetupScreen() {
+        _showSetupScreen.value = false
+    }
+
+    fun hasModifiedExampleData(): Boolean = _sampleDataActive.value && exampleBaselineModified
+
+    private fun markExampleDataModified(context: Context?) {
+        if (!_sampleDataActive.value || isHydrating) return
+        exampleBaselineModified = true
+        val ctx = context?.applicationContext ?: appContext ?: return
+        ctx.getSharedPreferences(PREFS_PORTFOLIO, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_EXAMPLE_MODIFIED, true)
+            .apply()
+    }
+
+    @VisibleForTesting
+    fun loadExampleDataForTest(
+        context: Context? = null,
+        isIndian: Boolean = localeIsIndia,
+        markSampleMode: Boolean = false
+    ) {
+        isHydrating = true
+        try {
+            _isIndianCurrency.value = isIndian
+            _parameters.value = defaultFireParameters(isIndian)
+            _sipParams.value = defaultSipParams(isIndian)
+            _swpParams.value = defaultSwpParams(isIndian)
+            _fdParams.value = defaultFdParams(isIndian)
+            _goalParams.value = defaultGoalParams(isIndian)
+            _inflationParams.value = defaultInflationParams(isIndian)
+            _taxParams.value = defaultTaxParams(isIndian)
+            _retirementPlanParams.value = defaultRetirementParams(isIndian)
+            _holdings.value = defaultHoldings(isIndian)
+            _liabilities.value = emptyList()
+            _debtAccounts.value = defaultDebtAccounts(isIndian)
+            _extraDebtPayment.value = if (isIndian) 8_750.0 else 350.0
+            _recurringTransactions.value = defaultRecurringTransactions(isIndian)
+            _cashflowLogs.value = emptyList()
+            _budgetCategories.value = defaultBudgetCategories(isIndian)
+            _useRecurringBudgetIncome.value = true
+            _customBudgetIncome.value = if (isIndian) 187_500.0 else 7_500.0
+            _currentBudgetMonth.value = RecurringTransactionEngine.currentYearMonth()
+            _budgetHistory.value = emptyList()
+            _smsEntries.value = emptyList()
+            refreshSmsLedgerSummaryForCurrentMonth()
+            peakDebtBalance = _debtAccounts.value.sumOf { it.balance.coerceAtLeast(0.0) }
+            _showSetupScreen.value = false
+            _sampleDataActive.value = markSampleMode
+            exampleBaselineModified = false
+            if (context != null) {
+                appContext = context.applicationContext
+                persistPlannerInputs(context)
+                persistHoldings(context)
+                persistLiabilities(context)
+                persistDebtAccounts(context)
+                persistRecurringTransactions(context)
+                persistCashflowLogs(context)
+                persistBudgetState(context)
+                persistSmsEntries(context)
+                context.getSharedPreferences(PREFS_PORTFOLIO, Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(KEY_SETUP_DONE, true)
+                    .putBoolean(KEY_SAMPLE_DATA_ACTIVE, markSampleMode)
+                    .putBoolean(KEY_EXAMPLE_MODIFIED, false)
+                    .putBoolean(KEY_DISCLAIMER_ACCEPTED, true)
+                    .putString(KEY_PEAK_DEBT_BALANCE, peakDebtBalance.toString())
+                    .apply()
+            }
+            recalculateAllCalculators()
+            recalculateFire(emitUnlockEvent = false)
+            recalculateCashflow()
+            recalculateDebtPayoff()
+            recalculatePortfolio()
+            recalculateFiScore(emitUnlockEvent = false)
+            _recentAchievementUnlock.value = null
+            _pendingInAppReviewMilestone.value = null
+        } finally {
+            isHydrating = false
+        }
+    }
+
+    private fun emptyBudgetCategories(): List<BudgetCategoryEntry> = listOf(
+        BudgetCategoryEntry(
+            id = UUID.randomUUID().toString(),
+            name = "Housing",
+            monthlyLimit = 0.0,
+            manualSpending = 0.0,
+            savingTarget = 0.0,
+            isEssential = true
+        ),
+        BudgetCategoryEntry(
+            id = UUID.randomUUID().toString(),
+            name = "Food & Dining",
+            monthlyLimit = 0.0,
+            manualSpending = 0.0,
+            savingTarget = 0.0,
+            isEssential = true
+        ),
+        BudgetCategoryEntry(
+            id = UUID.randomUUID().toString(),
+            name = "Utilities",
+            monthlyLimit = 0.0,
+            manualSpending = 0.0,
+            savingTarget = 0.0,
+            isEssential = true
+        ),
+        BudgetCategoryEntry(
+            id = UUID.randomUUID().toString(),
+            name = "Debt Payment",
+            monthlyLimit = 0.0,
+            manualSpending = 0.0,
+            savingTarget = 0.0,
+            isEssential = true
+        ),
+        BudgetCategoryEntry(
+            id = UUID.randomUUID().toString(),
+            name = "Investment SIP",
+            monthlyLimit = 0.0,
+            manualSpending = 0.0,
+            savingTarget = 0.0,
+            isEssential = false
+        ),
+        BudgetCategoryEntry(
+            id = UUID.randomUUID().toString(),
+            name = "Subscription",
+            monthlyLimit = 0.0,
+            manualSpending = 0.0,
+            savingTarget = 0.0,
+            isEssential = false
+        )
+    )
 
     private fun defaultHoldings(isIndian: Boolean): List<AssetHolding> {
         val m = if (isIndian) 25.0 else 1.0
@@ -2213,5 +2729,11 @@ class FireViewModel : ViewModel() {
         private const val KEY_MC_RUN_COUNT = "monte_carlo_run_count"
         private const val KEY_PDF_EXPORT_COUNT = "pdf_export_count"
         private const val KEY_SMART_PAYWALL_LAST_DATE = "smart_paywall_last_date"
+        private const val KEY_SETUP_DONE = "setup_done"
+        private const val KEY_SAMPLE_DATA_ACTIVE = "sample_data_active"
+        private const val KEY_EXAMPLE_MODIFIED = "example_data_modified"
+        private const val KEY_BUDGET_MONTH = "budget_current_month"
+        private const val KEY_BUDGET_HISTORY = "budget_history_json"
+        private const val MAX_BUDGET_HISTORY_MONTHS = 24
     }
 }

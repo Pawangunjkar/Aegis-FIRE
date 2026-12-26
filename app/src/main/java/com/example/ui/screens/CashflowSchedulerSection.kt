@@ -127,7 +127,7 @@ fun CashflowSchedulerSection(
             .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
-            Text("AUTOMATION STATUS", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Text("AUTOMATION STATUS", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             Spacer(Modifier.height(4.dp))
             Text(summary.nextDueSummary, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(10.dp))
@@ -143,8 +143,11 @@ fun CashflowSchedulerSection(
                             requireAutoExecuteFlag = false
                         )
                         onFeedback(
-                            if (count > 0) "Processed $count due recurring entry(ies) into Portfolio & Debt ledgers"
-                            else "No pending entries due yet for this month"
+                            when {
+                                count > 1 -> "$count entries from past months added"
+                                count == 1 -> "Processed 1 due recurring entry into Portfolio & Debt ledgers"
+                                else -> "No pending entries due yet for this month"
+                            }
                         )
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
@@ -228,11 +231,25 @@ fun CashflowSchedulerSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                .testTag("cashflow_empty_state_card")
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text("No Recurring Entries Scheduled", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Spacer(Modifier.height(4.dp))
                 Text("Tap Add Rule to automate monthly salary, living expenses, asset SIPs, or debt repayments.", color = TextMuted, fontSize = 12.sp)
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = { showAddDialog = true },
+                    colors = ButtonDefaults.buttonColors(containerColor = CyanAccent),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("empty_add_rule_button")
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = DeepObsidian, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Add Rule", color = DeepObsidian, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
             }
         }
     } else {
@@ -262,7 +279,7 @@ fun CashflowSchedulerSection(
                                     Text(
                                         text = tx.type.label.uppercase(),
                                         color = accent,
-                                        fontSize = 9.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         fontFamily = FontFamily.Monospace
                                     )
@@ -273,13 +290,13 @@ fun CashflowSchedulerSection(
                             Text(
                                 text = "${tx.frequency.label} • Day ${tx.dayOfMonth} • ${tx.targetLink.label}",
                                 color = TextMuted,
-                                fontSize = 11.sp
+                                fontSize = 12.sp
                             )
                             if (tx.lastProcessedYearMonth != null) {
                                 Text(
                                     text = "Last posted: ${tx.lastProcessedYearMonth}",
                                     color = CyanAccent,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     fontFamily = FontFamily.Monospace
                                 )
                             }
@@ -351,7 +368,7 @@ fun CashflowSchedulerSection(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("${entry.title} (${entry.yearMonth})", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                        Text(entry.summaryNote, color = TextMuted, fontSize = 10.sp)
+                        Text(entry.summaryNote, color = TextMuted, fontSize = 12.sp)
                     }
                     Text(
                         text = viewModel.formatShortCurrency(entry.amount),

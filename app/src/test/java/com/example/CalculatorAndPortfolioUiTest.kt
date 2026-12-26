@@ -1,6 +1,8 @@
 package com.example
 
+import android.content.Context
 import androidx.compose.runtime.collectAsState
+import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -42,6 +44,13 @@ class CalculatorAndPortfolioUiTest {
     @get:Rule
     val composeTestRule = createComposeRule()
 
+    private fun selectCalculator(tag: String) {
+        composeTestRule.onNodeWithTag("change_calculator_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(tag).performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+    }
+
     @Test
     fun `calculators tab switches across SIP, SWP, FD and Goal modes`() {
         val vm = FireViewModel()
@@ -53,20 +62,16 @@ class CalculatorAndPortfolioUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("MATURITY VALUE").assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("calc_mode_swp").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
+        selectCalculator("calc_mode_swp")
         composeTestRule.onNodeWithText("TOTAL WITHDRAWN").assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("calc_mode_fd_bonds").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
+        selectCalculator("calc_mode_fd_bonds")
         composeTestRule.onNodeWithText("POST-TAX MATURITY").assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("calc_mode_goal").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
+        selectCalculator("calc_mode_goal")
         composeTestRule.onNodeWithText("REQUIRED MONTHLY SIP").assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("calc_mode_inflation").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
+        selectCalculator("calc_mode_inflation")
         composeTestRule.onNodeWithText("FUTURE GOAL COST").assertIsDisplayed()
         composeTestRule.onNodeWithText("PURCHASING POWER LEFT").assertIsDisplayed()
 
@@ -88,8 +93,7 @@ class CalculatorAndPortfolioUiTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("calc_mode_debt_payoff").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
+        selectCalculator("calc_mode_debt_payoff")
         composeTestRule.onNodeWithText("DEBT-FREE IN").assertIsDisplayed()
         composeTestRule.onNodeWithText("INTEREST SAVED").assertIsDisplayed()
 
@@ -126,8 +130,7 @@ class CalculatorAndPortfolioUiTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("calc_mode_tax").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
+        selectCalculator("calc_mode_tax")
         composeTestRule.onNodeWithText("EST. ANNUAL TAX").assertIsDisplayed()
         composeTestRule.onNodeWithText("EFFECTIVE TAX RATE").assertIsDisplayed()
         composeTestRule.onNodeWithText("DEDUCTION TAX SAVED").assertIsDisplayed()
@@ -157,8 +160,7 @@ class CalculatorAndPortfolioUiTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("calc_mode_retirement").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
+        selectCalculator("calc_mode_retirement")
         composeTestRule.onNodeWithText("REQUIRED CORPUS").assertIsDisplayed()
         composeTestRule.onNodeWithText("MONTHLY EXPENSE THEN").assertIsDisplayed()
         composeTestRule.onNodeWithText("REQUIRED MONTHLY SIP").assertIsDisplayed()
@@ -187,7 +189,9 @@ class CalculatorAndPortfolioUiTest {
 
     @Test
     fun `cashflow scheduler adds recurring rule, processes due entries, and syncs to portfolio and debt`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
         val vm = FireViewModel()
+        vm.loadExampleDataForTest(context = context, markSampleMode = false)
         composeTestRule.setContent {
             AegisFireTheme {
                 CalculatorsTab(viewModel = vm)
@@ -195,8 +199,7 @@ class CalculatorAndPortfolioUiTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("calc_mode_cashflow").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
+        selectCalculator("calc_mode_cashflow")
         composeTestRule.onNodeWithText("MONTHLY INCOME").assertIsDisplayed()
         composeTestRule.onNodeWithText("MONTHLY EXPENSES").assertIsDisplayed()
         composeTestRule.onNodeWithText("NET MONTHLY SURPLUS").assertIsDisplayed()
@@ -234,8 +237,7 @@ class CalculatorAndPortfolioUiTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("calc_mode_budget").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
+        selectCalculator("calc_mode_budget")
         composeTestRule.onNodeWithText("MONTHLY BUDGETED").assertIsDisplayed()
         composeTestRule.onNodeWithText("ACTUAL + RECURRING").assertIsDisplayed()
         composeTestRule.onNodeWithText("CATEGORY SAVINGS").assertIsDisplayed()
@@ -299,7 +301,9 @@ class CalculatorAndPortfolioUiTest {
 
     @Test
     fun `portfolio tab renders net worth, allows adding asset and liability, and syncs to FIRE`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         val vm = FireViewModel()
+        vm.loadExampleDataForTest(context = context, markSampleMode = false)
         composeTestRule.setContent {
             AegisFireTheme {
                 PortfolioTab(viewModel = vm, onSyncedToFire = {})
@@ -346,6 +350,7 @@ class CalculatorAndPortfolioUiTest {
     fun `roadmap tab displays financial independence score, filters achievements, and unlocks milestones on debt reduction`() {
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         val vm = FireViewModel()
+        vm.loadExampleDataForTest(context = context, markSampleMode = false)
         composeTestRule.setContent {
             AegisFireTheme {
                 RoadmapTab(
@@ -470,9 +475,7 @@ class CalculatorAndPortfolioUiTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("calc_mode_budget").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
-
+        selectCalculator("calc_mode_budget")
         composeTestRule.onNodeWithTag("sms_ledger_card").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("open_sms_import_button").performScrollTo().performClick()
         composeTestRule.waitForIdle()
@@ -500,27 +503,21 @@ class CalculatorAndPortfolioUiTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("calc_mode_step_up_sip").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
+        selectCalculator("calc_mode_step_up_sip")
         composeTestRule.onNodeWithText("STEP-UP MATURITY").assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("calc_mode_ppf").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
+        selectCalculator("calc_mode_ppf")
         composeTestRule.onNodeWithText("PPF MATURITY (EEE)").assertIsDisplayed()
         composeTestRule.onNodeWithTag("ppf_rate_input").performScrollTo().performTextReplacement("7.50")
         composeTestRule.waitForIdle()
         assertEquals(0.075, vm.ppfParams.value.annualInterestRate, 0.0005)
 
-        composeTestRule.onNodeWithText("SAVINGS & INVESTMENT SUITE").performScrollTo()
-        composeTestRule.onNodeWithTag("calc_mode_epf").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
+        selectCalculator("calc_mode_epf")
         composeTestRule.onNodeWithTag("epf_rate_input").performScrollTo().performTextReplacement("8.50")
         composeTestRule.waitForIdle()
         assertEquals(0.085, vm.epfParams.value.epfInterestRate, 0.0005)
 
-        composeTestRule.onNodeWithText("SAVINGS & INVESTMENT SUITE").performScrollTo()
-        composeTestRule.onNodeWithTag("calc_mode_tax").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
+        selectCalculator("calc_mode_tax")
         composeTestRule.onNodeWithTag("tax_year_rules_badge").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("tax_regime_in_new").performScrollTo().performClick()
         composeTestRule.waitForIdle()
@@ -553,7 +550,9 @@ class CalculatorAndPortfolioUiTest {
 
     @Test
     fun `change currency dialog supports keep numbers and validated conversion rate`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         val vm = FireViewModel()
+        vm.loadExampleDataForTest(context = context, markSampleMode = false)
         val initialIndian = vm.isIndianCurrency.value
         val initialSavings = vm.parameters.value.currentSavings
 

@@ -100,7 +100,7 @@ fun CsvExportCard(
             Text(
                 text = subtitle,
                 color = TextMuted,
-                fontSize = 11.sp
+                fontSize = 12.sp
             )
             Spacer(modifier = Modifier.height(10.dp))
             Row(

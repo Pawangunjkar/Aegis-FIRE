@@ -133,7 +133,7 @@ fun ScenarioComparisonDialog(
                     Text(
                         text = "Showing up to ${items.size} saved scenarios side-by-side.",
                         color = TextMuted,
-                        fontSize = 11.sp
+                        fontSize = 12.sp
                     )
                 }
             }
@@ -149,7 +149,7 @@ fun ScenarioComparisonDialog(
 @Composable
 private fun ComparisonStat(label: String, value: String, valueColor: Color) {
     Column {
-        Text(label.uppercase(), color = TextMuted, fontSize = 9.sp, letterSpacing = 0.7.sp)
+        Text(label.uppercase(), color = TextMuted, fontSize = 11.sp, letterSpacing = 0.7.sp)
         Text(value, color = valueColor, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 13.sp)
     }
 }

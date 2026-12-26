@@ -160,7 +160,7 @@ fun RecurringTransactionDialog(
                 }
 
                 Spacer(Modifier.height(10.dp))
-                Text("FREQUENCY", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Text("FREQUENCY", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Spacer(Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -170,7 +170,7 @@ fun RecurringTransactionDialog(
                         FilterChip(
                             selected = frequency == freq,
                             onClick = { frequency = freq },
-                            label = { Text(freq.label, fontSize = 11.sp) },
+                            label = { Text(freq.label, fontSize = 12.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = CyanAccent,
                                 selectedLabelColor = DeepObsidian,
@@ -183,7 +183,7 @@ fun RecurringTransactionDialog(
                 }
 
                 Spacer(Modifier.height(10.dp))
-                Text("CATEGORY", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Text("CATEGORY", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Spacer(Modifier.height(4.dp))
                 Row(
                     modifier = Modifier
@@ -195,7 +195,7 @@ fun RecurringTransactionDialog(
                         FilterChip(
                             selected = category == cat,
                             onClick = { category = cat },
-                            label = { Text(cat, fontSize = 11.sp) },
+                            label = { Text(cat, fontSize = 12.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = AmberGold,
                                 selectedLabelColor = DeepObsidian,
@@ -207,7 +207,7 @@ fun RecurringTransactionDialog(
                 }
 
                 Spacer(Modifier.height(10.dp))
-                Text("CALCULATOR INTEGRATION LINK", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Text("CALCULATOR INTEGRATION LINK", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Spacer(Modifier.height(4.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     RecurringTargetLink.entries.forEach { link ->
@@ -217,7 +217,7 @@ fun RecurringTransactionDialog(
                                 targetLink = link
                                 linkedEntityId = null
                             },
-                            label = { Text(link.label, fontSize = 11.sp) },
+                            label = { Text(link.label, fontSize = 12.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = EmeraldGreen,
                                 selectedLabelColor = DeepObsidian,
@@ -233,7 +233,7 @@ fun RecurringTransactionDialog(
 
                 if (targetLink == RecurringTargetLink.PORTFOLIO_SIP && holdings.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
-                    Text("TARGET ASSET (OPTIONAL)", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("TARGET ASSET (OPTIONAL)", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -244,7 +244,7 @@ fun RecurringTransactionDialog(
                             FilterChip(
                                 selected = linkedEntityId == holding.id,
                                 onClick = { linkedEntityId = if (linkedEntityId == holding.id) null else holding.id },
-                                label = { Text(holding.name, fontSize = 11.sp) },
+                                label = { Text(holding.name, fontSize = 12.sp) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = CyanAccent,
                                     selectedLabelColor = DeepObsidian,
@@ -258,7 +258,7 @@ fun RecurringTransactionDialog(
 
                 if (targetLink == RecurringTargetLink.DEBT_PAYMENT && debts.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
-                    Text("TARGET DEBT (OPTIONAL)", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("TARGET DEBT (OPTIONAL)", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -269,7 +269,7 @@ fun RecurringTransactionDialog(
                             FilterChip(
                                 selected = linkedEntityId == debt.id,
                                 onClick = { linkedEntityId = if (linkedEntityId == debt.id) null else debt.id },
-                                label = { Text(debt.name, fontSize = 11.sp) },
+                                label = { Text(debt.name, fontSize = 12.sp) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = RoseCrimson,
                                     selectedLabelColor = DeepObsidian,
@@ -289,7 +289,7 @@ fun RecurringTransactionDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Auto-post on due day", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        Text("Applies automatically once per cycle", color = TextMuted, fontSize = 11.sp)
+                        Text("Applies automatically once per cycle", color = TextMuted, fontSize = 12.sp)
                     }
                     Switch(
                         checked = autoExecute,

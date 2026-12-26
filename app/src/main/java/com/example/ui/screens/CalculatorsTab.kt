@@ -5,8 +5,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,12 +22,16 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -48,12 +55,38 @@ import com.example.ui.theme.DeepObsidian
 import com.example.ui.theme.EmeraldGreen
 import com.example.ui.theme.RoseCrimson
 import com.example.ui.theme.SurfaceCard
+import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import java.util.Locale
 import kotlin.math.roundToInt
 
+private data class CalculatorGroup(
+    val title: String,
+    val modes: List<CalculatorMode>
+)
+
+private val CALCULATOR_GROUPS = listOf(
+    CalculatorGroup(
+        title = "Invest",
+        modes = listOf(CalculatorMode.SIP, CalculatorMode.STEP_UP_SIP, CalculatorMode.SWP, CalculatorMode.FD_BONDS)
+    ),
+    CalculatorGroup(
+        title = "Plan",
+        modes = listOf(CalculatorMode.GOAL, CalculatorMode.RETIREMENT, CalculatorMode.INFLATION)
+    ),
+    CalculatorGroup(
+        title = "Money",
+        modes = listOf(CalculatorMode.BUDGET, CalculatorMode.CASHFLOW, CalculatorMode.DEBT_PAYOFF)
+    ),
+    CalculatorGroup(
+        title = "Tax & India",
+        modes = listOf(CalculatorMode.TAX, CalculatorMode.PPF, CalculatorMode.EPF)
+    )
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CalculatorsTab(
     viewModel: FireViewModel,
@@ -62,6 +95,9 @@ fun CalculatorsTab(
 ) {
     val mode by viewModel.calculatorMode.collectAsState()
     val isIndian by viewModel.isIndianCurrency.collectAsState()
+    var isChooserExpanded by rememberSaveable { mutableStateOf(false) }
+
+    val activeGroupTitle = CALCULATOR_GROUPS.firstOrNull { mode in it.modes }?.title ?: "Tools"
 
     Column(
         modifier = Modifier
@@ -70,34 +106,100 @@ fun CalculatorsTab(
             .padding(horizontal = 16.dp)
     ) {
         Spacer(modifier = Modifier.height(12.dp))
-        Text("SAVINGS & INVESTMENT SUITE", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+        Text("SAVINGS & INVESTMENT SUITE", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
         Spacer(modifier = Modifier.height(8.dp))
 
-        Row(
+        Card(
+            colors = CardDefaults.cardColors(containerColor = SurfaceCard),
+            shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                .testTag("calculator_chooser_card")
         ) {
-            CalculatorMode.entries.forEach { calcMode ->
-                val selected = mode == calcMode
-                FilterChip(
-                    selected = selected,
-                    onClick = { viewModel.selectCalculatorMode(calcMode) },
-                    label = { Text(calcMode.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = EmeraldGreen,
-                        selectedLabelColor = DeepObsidian,
-                        containerColor = SurfaceCard,
-                        labelColor = TextSecondary
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = selected,
-                        borderColor = Color.White.copy(alpha = 0.1f)
-                    ),
-                    modifier = Modifier.testTag("calc_mode_${calcMode.name.lowercase()}")
-                )
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = activeGroupTitle.uppercase(),
+                            color = TextMuted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp
+                        )
+                        Text(
+                            text = mode.label,
+                            color = EmeraldGreen,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.testTag("active_calculator_label")
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { isChooserExpanded = !isChooserExpanded },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("change_calculator_button")
+                    ) {
+                        Text(
+                            text = if (isChooserExpanded) "Done" else "Change",
+                            color = CyanAccent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                if (isChooserExpanded) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    CALCULATOR_GROUPS.forEachIndexed { idx, group ->
+                        if (idx > 0) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                        }
+                        Text(
+                            text = group.title.uppercase(),
+                            color = TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            group.modes.forEach { calcMode ->
+                                val selected = mode == calcMode
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = {
+                                        viewModel.selectCalculatorMode(calcMode)
+                                        isChooserExpanded = false
+                                    },
+                                    label = { Text(calcMode.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = EmeraldGreen,
+                                        selectedLabelColor = DeepObsidian,
+                                        containerColor = SurfaceElevated,
+                                        labelColor = TextSecondary
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = selected,
+                                        borderColor = Color.White.copy(alpha = 0.1f)
+                                    ),
+                                    modifier = Modifier.testTag("calc_mode_${calcMode.name.lowercase()}")
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -142,6 +244,7 @@ private fun SipCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
 
     val maxLumpsum = if (isIndian) 1_00_00_000f else 500_000f
     val maxSip = if (isIndian) 3_00_000f else 15_000f
+    val maxTypedMoney = if (isIndian) 10_000_000_000.0 else 1_000_000_000.0
 
     Row(modifier = Modifier.fillMaxWidth()) {
         MetricCard(
@@ -193,23 +296,105 @@ private fun SipCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
             .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            SliderInput("Monthly SIP", viewModel.formatShortCurrency(params.monthlySip), params.monthlySip.toFloat(), 0f, maxSip) {
-                viewModel.updateSipParams(params.copy(monthlySip = it.toDouble()))
+            SliderInput(
+                label = "Monthly SIP",
+                formattedValue = viewModel.formatShortCurrency(params.monthlySip),
+                value = params.monthlySip.toFloat(),
+                min = 0f,
+                max = maxSip,
+                testTag = "sip_monthly_slider",
+                isMoney = true,
+                maxTypedValue = maxTypedMoney,
+                exactValue = params.monthlySip,
+                onExactValue = { typed ->
+                    val cur = viewModel.sipParams.value
+                    viewModel.updateSipParams(cur.copy(monthlySip = typed))
+                }
+            ) {
+                val cur = viewModel.sipParams.value
+                viewModel.updateSipParams(cur.copy(monthlySip = it.toDouble()))
             }
-            SliderInput("Initial Lumpsum", viewModel.formatShortCurrency(params.lumpsum), params.lumpsum.toFloat(), 0f, maxLumpsum) {
-                viewModel.updateSipParams(params.copy(lumpsum = it.toDouble()))
+            SliderInput(
+                label = "Initial Lumpsum",
+                formattedValue = viewModel.formatShortCurrency(params.lumpsum),
+                value = params.lumpsum.toFloat(),
+                min = 0f,
+                max = maxLumpsum,
+                testTag = "sip_lumpsum_slider",
+                isMoney = true,
+                maxTypedValue = maxTypedMoney,
+                exactValue = params.lumpsum,
+                onExactValue = { typed ->
+                    val cur = viewModel.sipParams.value
+                    viewModel.updateSipParams(cur.copy(lumpsum = typed))
+                }
+            ) {
+                val cur = viewModel.sipParams.value
+                viewModel.updateSipParams(cur.copy(lumpsum = it.toDouble()))
             }
-            SliderInput("Annual Step-Up", com.example.services.Formatters.formatRatePercent(params.annualStepUpRate), (params.annualStepUpRate * 100).toFloat(), 0f, 25f, CyanAccent) {
-                viewModel.updateSipParams(params.copy(annualStepUpRate = it / 100.0))
+            SliderInput(
+                label = "Annual Step-Up",
+                formattedValue = com.example.services.Formatters.formatRatePercent(params.annualStepUpRate),
+                value = (params.annualStepUpRate * 100).toFloat(),
+                min = 0f,
+                max = 25f,
+                valueColor = CyanAccent,
+                exactValue = params.annualStepUpRate * 100.0,
+                onExactValue = { typed ->
+                    val cur = viewModel.sipParams.value
+                    viewModel.updateSipParams(cur.copy(annualStepUpRate = typed / 100.0))
+                }
+            ) {
+                val cur = viewModel.sipParams.value
+                viewModel.updateSipParams(cur.copy(annualStepUpRate = it / 100.0))
             }
-            SliderInput("Expected Return", com.example.services.Formatters.formatRatePercent(params.expectedReturn), (params.expectedReturn * 100).toFloat(), 1f, 22f, EmeraldGreen) {
-                viewModel.updateSipParams(params.copy(expectedReturn = it / 100.0))
+            SliderInput(
+                label = "Expected Return",
+                formattedValue = com.example.services.Formatters.formatRatePercent(params.expectedReturn),
+                value = (params.expectedReturn * 100).toFloat(),
+                min = 1f,
+                max = 22f,
+                valueColor = EmeraldGreen,
+                exactValue = params.expectedReturn * 100.0,
+                onExactValue = { typed ->
+                    val cur = viewModel.sipParams.value
+                    viewModel.updateSipParams(cur.copy(expectedReturn = typed / 100.0))
+                }
+            ) {
+                val cur = viewModel.sipParams.value
+                viewModel.updateSipParams(cur.copy(expectedReturn = it / 100.0))
             }
-            SliderInput("Duration", "${params.years} yrs", params.years.toFloat(), 1f, 40f) {
-                viewModel.updateSipParams(params.copy(years = it.roundToInt()))
+            SliderInput(
+                label = "Duration",
+                formattedValue = "${params.years} yrs",
+                value = params.years.toFloat(),
+                min = 1f,
+                max = 40f,
+                wholeNumberOnly = true,
+                exactValue = params.years.toDouble(),
+                onExactValue = { typed ->
+                    val cur = viewModel.sipParams.value
+                    viewModel.updateSipParams(cur.copy(years = typed.roundToInt().coerceIn(1, 40)))
+                }
+            ) {
+                val cur = viewModel.sipParams.value
+                viewModel.updateSipParams(cur.copy(years = it.roundToInt()))
             }
-            SliderInput("Inflation Rate", com.example.services.Formatters.formatRatePercent(params.inflationRate), (params.inflationRate * 100).toFloat(), 0f, 12f, AmberGold) {
-                viewModel.updateSipParams(params.copy(inflationRate = it / 100.0))
+            SliderInput(
+                label = "Inflation Rate",
+                formattedValue = com.example.services.Formatters.formatRatePercent(params.inflationRate),
+                value = (params.inflationRate * 100).toFloat(),
+                min = 0f,
+                max = 12f,
+                valueColor = AmberGold,
+                exactValue = params.inflationRate * 100.0,
+                onExactValue = { typed ->
+                    val cur = viewModel.sipParams.value
+                    viewModel.updateSipParams(cur.copy(inflationRate = typed / 100.0))
+                }
+            ) {
+                val cur = viewModel.sipParams.value
+                viewModel.updateSipParams(cur.copy(inflationRate = it / 100.0))
             }
         }
     }
@@ -222,6 +407,7 @@ private fun SwpCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
 
     val maxCorpus = if (isIndian) 10_00_00_000f else 5_000_000f
     val maxWithdrawal = if (isIndian) 5_00_000f else 25_000f
+    val maxTypedMoney = if (isIndian) 10_000_000_000.0 else 1_000_000_000.0
 
     Row(modifier = Modifier.fillMaxWidth()) {
         MetricCard(
@@ -263,20 +449,90 @@ private fun SwpCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
             .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            SliderInput("Initial Corpus", viewModel.formatShortCurrency(params.initialCorpus), params.initialCorpus.toFloat(), if (isIndian) 1_00_000f else 10_000f, maxCorpus) {
-                viewModel.updateSwpParams(params.copy(initialCorpus = it.toDouble()))
+            SliderInput(
+                label = "Initial Corpus",
+                formattedValue = viewModel.formatShortCurrency(params.initialCorpus),
+                value = params.initialCorpus.toFloat(),
+                min = if (isIndian) 1_00_000f else 10_000f,
+                max = maxCorpus,
+                testTag = "swp_corpus_slider",
+                isMoney = true,
+                maxTypedValue = maxTypedMoney,
+                exactValue = params.initialCorpus,
+                onExactValue = { typed ->
+                    val cur = viewModel.swpParams.value
+                    viewModel.updateSwpParams(cur.copy(initialCorpus = typed))
+                }
+            ) {
+                val cur = viewModel.swpParams.value
+                viewModel.updateSwpParams(cur.copy(initialCorpus = it.toDouble()))
             }
-            SliderInput("Monthly Withdrawal", viewModel.formatShortCurrency(params.monthlyWithdrawal), params.monthlyWithdrawal.toFloat(), if (isIndian) 5_000f else 200f, maxWithdrawal, AmberGold) {
-                viewModel.updateSwpParams(params.copy(monthlyWithdrawal = it.toDouble()))
+            SliderInput(
+                label = "Monthly Withdrawal",
+                formattedValue = viewModel.formatShortCurrency(params.monthlyWithdrawal),
+                value = params.monthlyWithdrawal.toFloat(),
+                min = if (isIndian) 5_000f else 200f,
+                max = maxWithdrawal,
+                valueColor = AmberGold,
+                testTag = "swp_withdrawal_slider",
+                isMoney = true,
+                maxTypedValue = maxTypedMoney,
+                exactValue = params.monthlyWithdrawal,
+                onExactValue = { typed ->
+                    val cur = viewModel.swpParams.value
+                    viewModel.updateSwpParams(cur.copy(monthlyWithdrawal = typed))
+                }
+            ) {
+                val cur = viewModel.swpParams.value
+                viewModel.updateSwpParams(cur.copy(monthlyWithdrawal = it.toDouble()))
             }
-            SliderInput("Annual Withdrawal Step-Up", com.example.services.Formatters.formatRatePercent(params.annualWithdrawalStepUp), (params.annualWithdrawalStepUp * 100).toFloat(), 0f, 12f, RoseCrimson) {
-                viewModel.updateSwpParams(params.copy(annualWithdrawalStepUp = it / 100.0))
+            SliderInput(
+                label = "Annual Withdrawal Step-Up",
+                formattedValue = com.example.services.Formatters.formatRatePercent(params.annualWithdrawalStepUp),
+                value = (params.annualWithdrawalStepUp * 100).toFloat(),
+                min = 0f,
+                max = 12f,
+                valueColor = RoseCrimson,
+                exactValue = params.annualWithdrawalStepUp * 100.0,
+                onExactValue = { typed ->
+                    val cur = viewModel.swpParams.value
+                    viewModel.updateSwpParams(cur.copy(annualWithdrawalStepUp = typed / 100.0))
+                }
+            ) {
+                val cur = viewModel.swpParams.value
+                viewModel.updateSwpParams(cur.copy(annualWithdrawalStepUp = it / 100.0))
             }
-            SliderInput("Expected Return", com.example.services.Formatters.formatRatePercent(params.expectedReturn), (params.expectedReturn * 100).toFloat(), 1f, 18f, EmeraldGreen) {
-                viewModel.updateSwpParams(params.copy(expectedReturn = it / 100.0))
+            SliderInput(
+                label = "Expected Return",
+                formattedValue = com.example.services.Formatters.formatRatePercent(params.expectedReturn),
+                value = (params.expectedReturn * 100).toFloat(),
+                min = 1f,
+                max = 18f,
+                valueColor = EmeraldGreen,
+                exactValue = params.expectedReturn * 100.0,
+                onExactValue = { typed ->
+                    val cur = viewModel.swpParams.value
+                    viewModel.updateSwpParams(cur.copy(expectedReturn = typed / 100.0))
+                }
+            ) {
+                val cur = viewModel.swpParams.value
+                viewModel.updateSwpParams(cur.copy(expectedReturn = it / 100.0))
             }
-            SliderInput("Payout Horizon", "${params.years} yrs", params.years.toFloat(), 5f, 45f) {
-                viewModel.updateSwpParams(params.copy(years = it.roundToInt()))
+            SliderInput(
+                label = "Payout Horizon",
+                formattedValue = "${params.years} yrs",
+                value = params.years.toFloat(),
+                min = 5f,
+                max = 45f,
+                wholeNumberOnly = true,
+                exactValue = params.years.toDouble(),
+                onExactValue = { typed ->
+                    val cur = viewModel.swpParams.value
+                    viewModel.updateSwpParams(cur.copy(years = typed.roundToInt().coerceIn(5, 45)))
+                }
+            ) {
+                val cur = viewModel.swpParams.value
+                viewModel.updateSwpParams(cur.copy(years = it.roundToInt()))
             }
         }
     }
@@ -288,6 +544,7 @@ private fun FdCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
     val result by viewModel.fdResult.collectAsState()
 
     val maxPrincipal = if (isIndian) 2_00_00_000f else 1_000_000f
+    val maxTypedMoney = if (isIndian) 10_000_000_000.0 else 1_000_000_000.0
 
     Row(modifier = Modifier.fillMaxWidth()) {
         MetricCard(
@@ -369,25 +626,72 @@ private fun FdCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
             .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            SliderInput("Deposit / Bond Principal", viewModel.formatShortCurrency(params.principal), params.principal.toFloat(), if (isIndian) 10_000f else 1_000f, maxPrincipal) {
-                viewModel.updateFdParams(params.copy(principal = it.toDouble()))
+            SliderInput(
+                label = "Deposit / Bond Principal",
+                formattedValue = viewModel.formatShortCurrency(params.principal),
+                value = params.principal.toFloat(),
+                min = if (isIndian) 10_000f else 1_000f,
+                max = maxPrincipal,
+                testTag = "fd_principal_slider",
+                isMoney = true,
+                maxTypedValue = maxTypedMoney,
+                exactValue = params.principal,
+                onExactValue = { typed ->
+                    val cur = viewModel.fdParams.value
+                    viewModel.updateFdParams(cur.copy(principal = typed))
+                }
+            ) {
+                val cur = viewModel.fdParams.value
+                viewModel.updateFdParams(cur.copy(principal = it.toDouble()))
             }
             SliderInput(
-                "Annual Interest / Coupon",
-                "${String.format(Locale.US, "%.2f", params.annualRate * 100)}%",
-                (params.annualRate * 100).toFloat(),
-                2f,
-                14f,
-                EmeraldGreen
+                label = "Annual Interest / Coupon",
+                formattedValue = "${String.format(Locale.US, "%.2f", params.annualRate * 100)}%",
+                value = (params.annualRate * 100).toFloat(),
+                min = 2f,
+                max = 14f,
+                valueColor = EmeraldGreen,
+                exactValue = params.annualRate * 100.0,
+                onExactValue = { typed ->
+                    val cur = viewModel.fdParams.value
+                    viewModel.updateFdParams(cur.copy(annualRate = typed / 100.0))
+                }
             ) {
+                val cur = viewModel.fdParams.value
                 val quarterStep = (it * 4f).roundToInt() / 400.0
-                viewModel.updateFdParams(params.copy(annualRate = quarterStep))
+                viewModel.updateFdParams(cur.copy(annualRate = quarterStep))
             }
-            SliderInput("Tenure", "${params.years} yrs", params.years.toFloat(), 1f, 30f) {
-                viewModel.updateFdParams(params.copy(years = it.roundToInt()))
+            SliderInput(
+                label = "Tenure",
+                formattedValue = "${params.years} yrs",
+                value = params.years.toFloat(),
+                min = 1f,
+                max = 30f,
+                wholeNumberOnly = true,
+                exactValue = params.years.toDouble(),
+                onExactValue = { typed ->
+                    val cur = viewModel.fdParams.value
+                    viewModel.updateFdParams(cur.copy(years = typed.roundToInt().coerceIn(1, 30)))
+                }
+            ) {
+                val cur = viewModel.fdParams.value
+                viewModel.updateFdParams(cur.copy(years = it.roundToInt()))
             }
-            SliderInput("Tax Slab / TDS", com.example.services.Formatters.formatRatePercent(params.taxRate), (params.taxRate * 100).toFloat(), 0f, 40f, RoseCrimson) {
-                viewModel.updateFdParams(params.copy(taxRate = it / 100.0))
+            SliderInput(
+                label = "Tax Slab / TDS",
+                formattedValue = com.example.services.Formatters.formatRatePercent(params.taxRate),
+                value = (params.taxRate * 100).toFloat(),
+                min = 0f,
+                max = 40f,
+                valueColor = RoseCrimson,
+                exactValue = params.taxRate * 100.0,
+                onExactValue = { typed ->
+                    val cur = viewModel.fdParams.value
+                    viewModel.updateFdParams(cur.copy(taxRate = typed / 100.0))
+                }
+            ) {
+                val cur = viewModel.fdParams.value
+                viewModel.updateFdParams(cur.copy(taxRate = it / 100.0))
             }
         }
     }
@@ -400,6 +704,7 @@ private fun GoalCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
 
     val maxGoal = if (isIndian) 5_00_00_000f else 2_500_000f
     val maxCurrent = if (isIndian) 2_00_00_000f else 1_000_000f
+    val maxTypedMoney = if (isIndian) 10_000_000_000.0 else 1_000_000_000.0
 
     Row(modifier = Modifier.fillMaxWidth()) {
         MetricCard(
@@ -477,20 +782,89 @@ private fun GoalCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
             .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            SliderInput("Target Savings Goal", viewModel.formatShortCurrency(params.targetGoal), params.targetGoal.toFloat(), if (isIndian) 1_00_000f else 5_000f, maxGoal) {
-                viewModel.updateGoalParams(params.copy(targetGoal = it.toDouble()))
+            SliderInput(
+                label = "Target Savings Goal",
+                formattedValue = viewModel.formatShortCurrency(params.targetGoal),
+                value = params.targetGoal.toFloat(),
+                min = if (isIndian) 1_00_000f else 5_000f,
+                max = maxGoal,
+                testTag = "goal_target_slider",
+                isMoney = true,
+                maxTypedValue = maxTypedMoney,
+                exactValue = params.targetGoal,
+                onExactValue = { typed ->
+                    val cur = viewModel.goalParams.value
+                    viewModel.updateGoalParams(cur.copy(targetGoal = typed))
+                }
+            ) {
+                val cur = viewModel.goalParams.value
+                viewModel.updateGoalParams(cur.copy(targetGoal = it.toDouble()))
             }
-            SliderInput("Current Earmarked Savings", viewModel.formatShortCurrency(params.currentSavings), params.currentSavings.toFloat(), 0f, maxCurrent) {
-                viewModel.updateGoalParams(params.copy(currentSavings = it.toDouble()))
+            SliderInput(
+                label = "Current Earmarked Savings",
+                formattedValue = viewModel.formatShortCurrency(params.currentSavings),
+                value = params.currentSavings.toFloat(),
+                min = 0f,
+                max = maxCurrent,
+                testTag = "goal_current_slider",
+                isMoney = true,
+                maxTypedValue = maxTypedMoney,
+                exactValue = params.currentSavings,
+                onExactValue = { typed ->
+                    val cur = viewModel.goalParams.value
+                    viewModel.updateGoalParams(cur.copy(currentSavings = typed))
+                }
+            ) {
+                val cur = viewModel.goalParams.value
+                viewModel.updateGoalParams(cur.copy(currentSavings = it.toDouble()))
             }
-            SliderInput("Time Horizon", "${params.years} yrs", params.years.toFloat(), 1f, 35f) {
-                viewModel.updateGoalParams(params.copy(years = it.roundToInt()))
+            SliderInput(
+                label = "Time Horizon",
+                formattedValue = "${params.years} yrs",
+                value = params.years.toFloat(),
+                min = 1f,
+                max = 35f,
+                wholeNumberOnly = true,
+                exactValue = params.years.toDouble(),
+                onExactValue = { typed ->
+                    val cur = viewModel.goalParams.value
+                    viewModel.updateGoalParams(cur.copy(years = typed.roundToInt().coerceIn(1, 35)))
+                }
+            ) {
+                val cur = viewModel.goalParams.value
+                viewModel.updateGoalParams(cur.copy(years = it.roundToInt()))
             }
-            SliderInput("Expected Return", com.example.services.Formatters.formatRatePercent(params.expectedReturn), (params.expectedReturn * 100).toFloat(), 1f, 20f, EmeraldGreen) {
-                viewModel.updateGoalParams(params.copy(expectedReturn = it / 100.0))
+            SliderInput(
+                label = "Expected Return",
+                formattedValue = com.example.services.Formatters.formatRatePercent(params.expectedReturn),
+                value = (params.expectedReturn * 100).toFloat(),
+                min = 1f,
+                max = 20f,
+                valueColor = EmeraldGreen,
+                exactValue = params.expectedReturn * 100.0,
+                onExactValue = { typed ->
+                    val cur = viewModel.goalParams.value
+                    viewModel.updateGoalParams(cur.copy(expectedReturn = typed / 100.0))
+                }
+            ) {
+                val cur = viewModel.goalParams.value
+                viewModel.updateGoalParams(cur.copy(expectedReturn = it / 100.0))
             }
-            SliderInput("Inflation Rate", com.example.services.Formatters.formatRatePercent(params.inflationRate), (params.inflationRate * 100).toFloat(), 0f, 12f, AmberGold) {
-                viewModel.updateGoalParams(params.copy(inflationRate = it / 100.0))
+            SliderInput(
+                label = "Inflation Rate",
+                formattedValue = com.example.services.Formatters.formatRatePercent(params.inflationRate),
+                value = (params.inflationRate * 100).toFloat(),
+                min = 0f,
+                max = 12f,
+                valueColor = AmberGold,
+                exactValue = params.inflationRate * 100.0,
+                onExactValue = { typed ->
+                    val cur = viewModel.goalParams.value
+                    viewModel.updateGoalParams(cur.copy(inflationRate = typed / 100.0))
+                }
+            ) {
+                val cur = viewModel.goalParams.value
+                viewModel.updateGoalParams(cur.copy(inflationRate = it / 100.0))
             }
         }
     }

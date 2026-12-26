@@ -132,7 +132,7 @@ fun ProUpgradeDialog(
                     Text(
                         text = "Your Google Play payment is pending confirmation.",
                         color = AmberGold,
-                        fontSize = 11.sp
+                        fontSize = 12.sp
                     )
                 }
             }
@@ -194,7 +194,7 @@ private fun ProFeatureItem(title: String, subtitle: String) {
         Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = EmeraldGreen, modifier = Modifier.size(18.dp))
         Column {
             Text(title, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = TextMuted, fontSize = 11.sp)
+            Text(subtitle, color = TextMuted, fontSize = 12.sp)
         }
     }
 }
@@ -226,12 +226,12 @@ fun ProUnlockBannerCard(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(headerLabel, color = AmberGold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Text(headerLabel, color = AmberGold, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Spacer(Modifier.height(3.dp))
                 Text(
                     "Unlimited scenarios, side-by-side compare, JSON backups, 5,000-run MC & no ads.",
                     color = TextSecondary,
-                    fontSize = 11.sp
+                    fontSize = 12.sp
                 )
             }
             Spacer(Modifier.width(10.dp))

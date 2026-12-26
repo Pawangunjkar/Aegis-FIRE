@@ -114,14 +114,18 @@ fun FiScoreCompactBanner(
                 Text(
                     text = "FI SCORE • ${scoreSummary.rank.title.uppercase()}",
                     color = AmberGold,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.9.sp
                 )
                 Text(
-                    text = "${scoreSummary.unlockedCount}/${scoreSummary.totalAchievements} badges unlocked • Tap for milestones",
+                    text = if (scoreSummary.hasAssetsOrDebt) {
+                        "${scoreSummary.unlockedCount}/${scoreSummary.totalAchievements} badges unlocked • Tap for milestones"
+                    } else {
+                        "Add your assets and debts to see your score"
+                    },
                     color = TextSecondary,
-                    fontSize = 11.sp
+                    fontSize = 12.sp
                 )
             }
         }
@@ -193,7 +197,7 @@ fun FiScoreGamificationSection(
                         Text(
                             text = "FINANCIAL INDEPENDENCE SCORE",
                             color = TextSecondary,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.1.sp
                         )
@@ -206,9 +210,9 @@ fun FiScoreGamificationSection(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = scoreSummary.rank.tagline,
+                        text = if (scoreSummary.hasAssetsOrDebt) scoreSummary.rank.tagline else "Add your assets and debts to see your score",
                         color = TextMuted,
-                        fontSize = 11.sp
+                        fontSize = 12.sp
                     )
                 }
 
@@ -257,7 +261,7 @@ fun FiScoreGamificationSection(
                         Text(
                             text = "/ ${scoreSummary.maxScore}",
                             color = TextMuted,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace
                         )
                     }
@@ -279,18 +283,29 @@ fun FiScoreGamificationSection(
                         Text(
                             text = "Next Rank: ${scoreSummary.nextRank.title}",
                             color = TextSecondary,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
                         )
                     }
                     Text(
                         text = "${scoreSummary.pointsToNextRank} pts left",
                         color = AmberGold,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold
                     )
                 }
+            }
+
+            if (!scoreSummary.hasAssetsOrDebt) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Add your assets and debts to see your score",
+                    color = CyanAccent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.testTag("fi_empty_score_hint")
+                )
             }
 
             Spacer(Modifier.height(12.dp))
@@ -312,14 +327,14 @@ fun FiScoreGamificationSection(
                 Text(
                     text = "MILESTONE ACHIEVEMENTS",
                     color = TextSecondary,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp
                 )
                 Text(
                     text = "${scoreSummary.unlockedCount} / ${scoreSummary.totalAchievements} Unlocked",
                     color = EmeraldGreen,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.testTag("fi_unlocked_count")
@@ -384,11 +399,11 @@ private fun ScorePillarBar(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(label, color = TextSecondary, fontSize = 11.sp)
+            Text(label, color = TextSecondary, fontSize = 12.sp)
             Text(
                 text = "$score / $maxScore",
                 color = color,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold
             )
@@ -469,7 +484,7 @@ private fun AchievementRowCard(achievement: FiAchievement) {
                     Text(
                         text = "+${achievement.points} PTS",
                         color = if (achievement.isUnlocked) AmberGold else TextMuted,
-                        fontSize = 9.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )
@@ -479,7 +494,7 @@ private fun AchievementRowCard(achievement: FiAchievement) {
             Text(
                 text = achievement.description,
                 color = TextMuted,
-                fontSize = 11.sp
+                fontSize = 12.sp
             )
             Spacer(Modifier.height(5.dp))
             Row(
@@ -505,7 +520,7 @@ private fun AchievementRowCard(achievement: FiAchievement) {
                 Text(
                     text = if (achievement.isUnlocked) "UNLOCKED" else achievement.progressLabel,
                     color = if (achievement.isUnlocked) EmeraldGreen else CyanAccent,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold
                 )

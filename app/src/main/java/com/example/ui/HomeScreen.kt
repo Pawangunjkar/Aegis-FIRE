@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -59,8 +60,10 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -110,6 +113,7 @@ import com.example.ui.screens.FirePlannerTab
 import com.example.ui.screens.PortfolioTab
 import com.example.ui.screens.PrivacyPolicyScreen
 import com.example.ui.screens.RoadmapTab
+import com.example.ui.screens.SetupScreen
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.DeepObsidian
 import com.example.ui.theme.EmeraldGreen
@@ -151,6 +155,8 @@ fun HomeScreen(
     val pendingReviewMilestone by viewModel.pendingInAppReviewMilestone.collectAsState()
     val showPrivacyPolicy by viewModel.showPrivacyPolicy.collectAsState()
     val showFirstLaunchDisclaimer by viewModel.showFirstLaunchDisclaimer.collectAsState()
+    val showSetupScreen by viewModel.showSetupScreen.collectAsState()
+    val sampleDataActive by viewModel.sampleDataActive.collectAsState()
     val shouldShowSmartPaywall by viewModel.shouldShowSmartPaywall.collectAsState()
     val canRequestAds by ConsentManager.canRequestAds.collectAsState()
     val isPrivacyOptionsRequired by ConsentManager.isPrivacyOptionsRequired.collectAsState()
@@ -158,6 +164,7 @@ fun HomeScreen(
     var isAdLoading by remember { mutableStateOf(false) }
     var showProDialog by remember { mutableStateOf(false) }
     var showChangeCurrencyDialog by remember { mutableStateOf(false) }
+    var showReplaceExampleConfirmDialog by remember { mutableStateOf(false) }
     var pendingRewardedAction by remember { mutableStateOf<PendingRewardedAction?>(null) }
     var previousTab by remember { mutableStateOf(selectedTab) }
     var hasViewedRoadmapResults by remember { mutableStateOf(false) }
@@ -184,11 +191,16 @@ fun HomeScreen(
         }
     }
 
-    // Re-query Google Play purchases & UMP consent status on resume, and persist planner inputs immediately on stop.
+    // Re-query Play purchases, check monthly budget rollover, catch up due recurring rules, & refresh UMP consent on resume.
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.refreshProOnResume(context)
+                val catchUpCount = viewModel.onAppResumed(context)
+                if (catchUpCount > 1) {
+                    scope.launch {
+                        snackbarHostState.showSnackbar("$catchUpCount entries from past months added")
+                    }
+                }
                 if (!viewModel.proState.value.isProUnlocked) {
                     ConsentManager.refreshStatus(context)
                 }
@@ -358,6 +370,32 @@ fun HomeScreen(
         return
     }
 
+    if (!showFirstLaunchDisclaimer && showSetupScreen) {
+        SetupScreen(
+            initialIsIndian = isIndian,
+            canDismiss = sampleDataActive,
+            onDismiss = { viewModel.closeSetupScreen() },
+            onShowMyPlan = { chosenIndian, age, targetAge, expense, savings, sip ->
+                viewModel.applyCustomSetup(
+                    context = context,
+                    isIndianCurrency = chosenIndian,
+                    currentAge = age,
+                    targetAge = targetAge,
+                    monthlyExpense = expense,
+                    currentSavings = savings,
+                    monthlySip = sip
+                )
+            },
+            onExploreWithExampleNumbers = { chosenIndian ->
+                viewModel.chooseExampleMode(
+                    context = context,
+                    isIndianCurrency = chosenIndian
+                )
+            }
+        )
+        return
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isWideScreen = maxWidth >= 600.dp
 
@@ -388,9 +426,9 @@ fun HomeScreen(
                                 Text(
                                     text = stringResource(id = R.string.app_tagline),
                                     color = TextMuted,
-                                    fontSize = 9.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 2.sp
+                                    letterSpacing = 1.6.sp
                                 )
                                 Text(
                                     text = stringResource(id = R.string.app_name),
@@ -565,55 +603,112 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.TopCenter
                 ) {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .widthIn(max = 720.dp)
                     ) {
+                        if (sampleDataActive) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(AmberGold.copy(alpha = 0.14f))
+                                    .border(1.dp, AmberGold.copy(alpha = 0.35f))
+                                    .padding(horizontal = 14.dp, vertical = 4.dp)
+                                    .testTag("sample_data_banner"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Example numbers",
+                                    color = AmberGold,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                TextButton(
+                                    onClick = {
+                                        if (viewModel.hasModifiedExampleData()) {
+                                            showReplaceExampleConfirmDialog = true
+                                        } else {
+                                            viewModel.reopenSetupFromSampleBanner()
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("use_my_own_button")
+                                ) {
+                                    Text(
+                                        text = "Use my own",
+                                        color = EmeraldGreen,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+
                         val showMessage: (String) -> Unit = { msg ->
                             scope.launch { snackbarHostState.showSnackbar(msg) }
                         }
-                        when (selectedTab) {
-                            AppTab.FIRE -> FirePlannerTab(
-                                viewModel = viewModel,
-                                isAdLoading = isAdLoading,
-                                onRunMonteCarlo = runMonteCarloWithChoice,
-                                onExportPdf = printPdfWithChoice,
-                                onFeedbackMessage = showMessage,
-                                isPrivacyOptionsRequired = isPrivacyOptionsRequired,
-                                onOpenPrivacyOptions = openPrivacyOptionsForm
-                            )
-                            AppTab.CALCULATORS -> CalculatorsTab(
-                                viewModel = viewModel,
-                                onExportFeedback = showMessage,
-                                onOpenProUpgrade = { showProDialog = true }
-                            )
-                            AppTab.PORTFOLIO -> PortfolioTab(
-                                viewModel = viewModel,
-                                onSyncedToFire = {
-                                    showMessage("Blended portfolio synced to FIRE Planner")
-                                },
-                                onExportFeedback = showMessage,
-                                onOpenProUpgrade = { showProDialog = true }
-                            )
-                            AppTab.ROADMAP -> RoadmapTab(
-                                viewModel = viewModel,
-                                isAdLoading = isAdLoading,
-                                onRunMonteCarlo = runMonteCarloWithChoice,
-                                onPrintPdf = printPdfWithChoice,
-                                onSharePdf = sharePdfWithChoice,
-                                onLoadProfile = { profileName ->
-                                    val loaded = viewModel.loadProfile(context, profileName)
-                                    if (loaded) {
-                                        viewModel.selectTab(AppTab.FIRE)
-                                        showMessage("Loaded scenario: $profileName")
-                                    }
-                                },
-                                onExportFeedback = showMessage,
-                                onOpenProUpgrade = { showProDialog = true },
-                                isPrivacyOptionsRequired = isPrivacyOptionsRequired,
-                                onOpenPrivacyOptions = openPrivacyOptionsForm
-                            )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        ) {
+                            when (selectedTab) {
+                                AppTab.FIRE -> FirePlannerTab(
+                                    viewModel = viewModel,
+                                    isAdLoading = isAdLoading,
+                                    onRunMonteCarlo = runMonteCarloWithChoice,
+                                    onExportPdf = printPdfWithChoice,
+                                    onFeedbackMessage = showMessage,
+                                    onPresetLoaded = { tier ->
+                                        scope.launch {
+                                            val res = snackbarHostState.showSnackbar(
+                                                message = "$tier FIRE example loaded",
+                                                actionLabel = "Undo",
+                                                duration = SnackbarDuration.Short
+                                            )
+                                            if (res == SnackbarResult.ActionPerformed) {
+                                                viewModel.undoFirePreset()
+                                            }
+                                        }
+                                    },
+                                    isPrivacyOptionsRequired = isPrivacyOptionsRequired,
+                                    onOpenPrivacyOptions = openPrivacyOptionsForm
+                                )
+                                AppTab.CALCULATORS -> CalculatorsTab(
+                                    viewModel = viewModel,
+                                    onExportFeedback = showMessage,
+                                    onOpenProUpgrade = { showProDialog = true }
+                                )
+                                AppTab.PORTFOLIO -> PortfolioTab(
+                                    viewModel = viewModel,
+                                    onSyncedToFire = {
+                                        showMessage("Blended portfolio synced to FIRE Planner")
+                                    },
+                                    onExportFeedback = showMessage,
+                                    onOpenProUpgrade = { showProDialog = true }
+                                )
+                                AppTab.ROADMAP -> RoadmapTab(
+                                    viewModel = viewModel,
+                                    isAdLoading = isAdLoading,
+                                    onRunMonteCarlo = runMonteCarloWithChoice,
+                                    onPrintPdf = printPdfWithChoice,
+                                    onSharePdf = sharePdfWithChoice,
+                                    onLoadProfile = { profileName ->
+                                        val loaded = viewModel.loadProfile(context, profileName)
+                                        if (loaded) {
+                                            viewModel.selectTab(AppTab.FIRE)
+                                            showMessage("Loaded scenario: $profileName")
+                                        }
+                                    },
+                                    onExportFeedback = showMessage,
+                                    onOpenProUpgrade = { showProDialog = true },
+                                    isPrivacyOptionsRequired = isPrivacyOptionsRequired,
+                                    onOpenPrivacyOptions = openPrivacyOptionsForm
+                                )
+                            }
                         }
                     }
                 }
@@ -685,6 +780,49 @@ fun HomeScreen(
             onDismiss = {
                 showProDialog = false
                 viewModel.dismissSmartPaywall()
+            }
+        )
+    }
+
+    if (showReplaceExampleConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showReplaceExampleConfirmDialog = false },
+            containerColor = SurfaceElevated,
+            title = {
+                Text(
+                    text = "Replace example numbers?",
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp
+                )
+            },
+            text = {
+                Text(
+                    text = "Your edits in example holdings, debts, rules, and budget will be replaced so you can enter your own plan. Saved scenarios stay untouched.",
+                    color = TextSecondary,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showReplaceExampleConfirmDialog = false
+                        viewModel.reopenSetupFromSampleBanner()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                    modifier = Modifier.testTag("confirm_replace_example_button")
+                ) {
+                    Text("Continue", color = DeepObsidian, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showReplaceExampleConfirmDialog = false },
+                    modifier = Modifier.testTag("cancel_replace_example_button")
+                ) {
+                    Text("Keep exploring", color = TextSecondary)
+                }
             }
         )
     }

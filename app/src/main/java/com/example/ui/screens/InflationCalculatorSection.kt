@@ -147,15 +147,25 @@ fun InflationCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
             .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
+            val maxTypedMoney = if (isIndian) 10_000_000_000.0 else 1_000_000_000.0
             SliderInput(
                 label = "Savings Goal (Today's Cost)",
                 formattedValue = viewModel.formatShortCurrency(params.goalAmountToday),
                 value = params.goalAmountToday.toFloat(),
                 min = if (isIndian) 50_000f else 1_000f,
                 max = maxGoal,
-                valueColor = CyanAccent
+                valueColor = CyanAccent,
+                testTag = "inflation_goal_slider",
+                isMoney = true,
+                maxTypedValue = maxTypedMoney,
+                exactValue = params.goalAmountToday,
+                onExactValue = { typed ->
+                    val cur = viewModel.inflationParams.value
+                    viewModel.updateInflationParams(cur.copy(goalAmountToday = typed))
+                }
             ) {
-                viewModel.updateInflationParams(params.copy(goalAmountToday = it.toDouble()))
+                val cur = viewModel.inflationParams.value
+                viewModel.updateInflationParams(cur.copy(goalAmountToday = it.toDouble()))
             }
 
             Spacer(Modifier.height(6.dp))
@@ -182,7 +192,8 @@ fun InflationCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
                             val parsed = sanitized.toDoubleOrNull()
                             if (parsed != null) {
                                 val clampedRate = (parsed / 100.0).coerceIn(0.0, 0.50)
-                                viewModel.updateInflationParams(params.copy(annualInflationRate = clampedRate))
+                                val cur = viewModel.inflationParams.value
+                                viewModel.updateInflationParams(cur.copy(annualInflationRate = clampedRate))
                             }
                         }
                     },
@@ -212,9 +223,10 @@ fun InflationCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
                             selected = isSelected,
                             onClick = {
                                 inflationInputText = String.format(Locale.US, "%.1f", pct)
-                                viewModel.updateInflationParams(params.copy(annualInflationRate = pct / 100.0))
+                                val cur = viewModel.inflationParams.value
+                                viewModel.updateInflationParams(cur.copy(annualInflationRate = pct / 100.0))
                             },
-                            label = { Text("${pct.toInt()}%", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                            label = { Text("${pct.toInt()}%", fontSize = 12.sp, fontFamily = FontFamily.Monospace) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = AmberGold,
                                 selectedLabelColor = DeepObsidian,
@@ -233,11 +245,18 @@ fun InflationCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
                 min = 0f,
                 max = 15f,
                 valueColor = AmberGold,
-                testTag = "slider_inflation_impact"
+                testTag = "slider_inflation_impact",
+                exactValue = params.annualInflationRate * 100.0,
+                onExactValue = { typed ->
+                    inflationInputText = String.format(Locale.US, "%.1f", typed)
+                    val cur = viewModel.inflationParams.value
+                    viewModel.updateInflationParams(cur.copy(annualInflationRate = typed / 100.0))
+                }
             ) {
                 val tenths = (it * 10f).roundToInt() / 10.0
                 inflationInputText = String.format(Locale.US, "%.1f", tenths)
-                viewModel.updateInflationParams(params.copy(annualInflationRate = tenths / 100.0))
+                val cur = viewModel.inflationParams.value
+                viewModel.updateInflationParams(cur.copy(annualInflationRate = tenths / 100.0))
             }
 
             SliderInput(
@@ -246,9 +265,16 @@ fun InflationCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
                 value = params.years.toFloat(),
                 min = 1f,
                 max = 40f,
-                valueColor = EmeraldGreen
+                valueColor = EmeraldGreen,
+                wholeNumberOnly = true,
+                exactValue = params.years.toDouble(),
+                onExactValue = { typed ->
+                    val cur = viewModel.inflationParams.value
+                    viewModel.updateInflationParams(cur.copy(years = typed.roundToInt().coerceIn(1, 40)))
+                }
             ) {
-                viewModel.updateInflationParams(params.copy(years = it.roundToInt()))
+                val cur = viewModel.inflationParams.value
+                viewModel.updateInflationParams(cur.copy(years = it.roundToInt()))
             }
 
             SliderInput(
@@ -257,10 +283,16 @@ fun InflationCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
                 value = (params.expectedSavingsYield * 100.0).toFloat(),
                 min = 0f,
                 max = 18f,
-                valueColor = EmeraldGreen
+                valueColor = EmeraldGreen,
+                exactValue = params.expectedSavingsYield * 100.0,
+                onExactValue = { typed ->
+                    val cur = viewModel.inflationParams.value
+                    viewModel.updateInflationParams(cur.copy(expectedSavingsYield = typed / 100.0))
+                }
             ) {
+                val cur = viewModel.inflationParams.value
                 val tenths = (it * 10f).roundToInt() / 10.0
-                viewModel.updateInflationParams(params.copy(expectedSavingsYield = tenths / 100.0))
+                viewModel.updateInflationParams(cur.copy(expectedSavingsYield = tenths / 100.0))
             }
         }
     }
@@ -269,6 +301,6 @@ fun InflationCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
     Text(
         text = "Tip: Enter any custom annual inflation rate above to see how much more a future goal will cost and whether your savings yield beats inflation.",
         color = TextMuted,
-        fontSize = 11.sp
+        fontSize = 12.sp
     )
 }

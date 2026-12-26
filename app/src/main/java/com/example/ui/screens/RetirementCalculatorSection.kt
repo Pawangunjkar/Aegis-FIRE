@@ -329,13 +329,25 @@ fun RetirementCalculatorSection(
                 min = 18f,
                 max = 75f,
                 valueColor = TextPrimary,
-                testTag = "retirement_current_age_slider"
+                testTag = "retirement_current_age_slider",
+                wholeNumberOnly = true,
+                exactValue = params.currentAge.toDouble(),
+                onExactValue = { typed ->
+                    val cur = viewModel.retirementPlanParams.value
+                    val age = typed.roundToInt().coerceIn(18, 90)
+                    val retire = cur.retirementAge.coerceAtLeast(age + 1)
+                    val life = cur.lifeExpectancy.coerceAtLeast(retire + 1)
+                    viewModel.updateRetirementPlanParams(
+                        cur.copy(currentAge = age, retirementAge = retire, lifeExpectancy = life)
+                    )
+                }
             ) {
+                val cur = viewModel.retirementPlanParams.value
                 val age = it.roundToInt()
-                val retire = params.retirementAge.coerceAtLeast(age + 1)
-                val life = params.lifeExpectancy.coerceAtLeast(retire + 1)
+                val retire = cur.retirementAge.coerceAtLeast(age + 1)
+                val life = cur.lifeExpectancy.coerceAtLeast(retire + 1)
                 viewModel.updateRetirementPlanParams(
-                    params.copy(currentAge = age, retirementAge = retire, lifeExpectancy = life)
+                    cur.copy(currentAge = age, retirementAge = retire, lifeExpectancy = life)
                 )
             }
 
@@ -346,12 +358,21 @@ fun RetirementCalculatorSection(
                 min = (params.currentAge + 1).toFloat(),
                 max = 85f,
                 valueColor = CyanAccent,
-                testTag = "retirement_age_slider"
+                testTag = "retirement_age_slider",
+                wholeNumberOnly = true,
+                exactValue = params.retirementAge.toDouble(),
+                onExactValue = { typed ->
+                    val cur = viewModel.retirementPlanParams.value
+                    val retire = typed.roundToInt().coerceIn(cur.currentAge + 1, 95)
+                    val life = cur.lifeExpectancy.coerceAtLeast(retire + 1)
+                    viewModel.updateRetirementPlanParams(cur.copy(retirementAge = retire, lifeExpectancy = life))
+                }
             ) {
+                val cur = viewModel.retirementPlanParams.value
                 val retire = it.roundToInt()
-                val life = params.lifeExpectancy.coerceAtLeast(retire + 1)
+                val life = cur.lifeExpectancy.coerceAtLeast(retire + 1)
                 viewModel.updateRetirementPlanParams(
-                    params.copy(retirementAge = retire, lifeExpectancy = life)
+                    cur.copy(retirementAge = retire, lifeExpectancy = life)
                 )
             }
 
@@ -362,20 +383,37 @@ fun RetirementCalculatorSection(
                 min = (params.retirementAge + 1).toFloat(),
                 max = 105f,
                 valueColor = EmeraldGreen,
-                testTag = "retirement_life_expectancy_slider"
+                testTag = "retirement_life_expectancy_slider",
+                wholeNumberOnly = true,
+                exactValue = params.lifeExpectancy.toDouble(),
+                onExactValue = { typed ->
+                    val cur = viewModel.retirementPlanParams.value
+                    viewModel.updateRetirementPlanParams(cur.copy(lifeExpectancy = typed.roundToInt().coerceIn(cur.retirementAge + 1, 110)))
+                }
             ) {
-                viewModel.updateRetirementPlanParams(params.copy(lifeExpectancy = it.roundToInt()))
+                val cur = viewModel.retirementPlanParams.value
+                viewModel.updateRetirementPlanParams(cur.copy(lifeExpectancy = it.roundToInt()))
             }
 
+            val maxTypedMoney = if (isIndian) 10_000_000_000.0 else 1_000_000_000.0
             SliderInput(
                 label = "Target Monthly Expenses (Today)",
                 formattedValue = viewModel.formatShortCurrency(params.targetMonthlyExpensesToday),
                 value = params.targetMonthlyExpensesToday.toFloat().coerceAtMost(maxExpense),
                 min = if (isIndian) 10_000f else 500f,
                 max = maxExpense,
-                valueColor = AmberGold
+                valueColor = AmberGold,
+                testTag = "retirement_expense_slider",
+                isMoney = true,
+                maxTypedValue = maxTypedMoney,
+                exactValue = params.targetMonthlyExpensesToday,
+                onExactValue = { typed ->
+                    val cur = viewModel.retirementPlanParams.value
+                    viewModel.updateRetirementPlanParams(cur.copy(targetMonthlyExpensesToday = typed.coerceAtLeast(0.0)))
+                }
             ) {
-                viewModel.updateRetirementPlanParams(params.copy(targetMonthlyExpensesToday = it.toDouble()))
+                val cur = viewModel.retirementPlanParams.value
+                viewModel.updateRetirementPlanParams(cur.copy(targetMonthlyExpensesToday = it.toDouble()))
             }
 
             SliderInput(
@@ -384,10 +422,16 @@ fun RetirementCalculatorSection(
                 value = (params.annualInflationRate * 100.0).toFloat(),
                 min = 0f,
                 max = 15f,
-                valueColor = RoseCrimson
+                valueColor = RoseCrimson,
+                exactValue = params.annualInflationRate * 100.0,
+                onExactValue = { typed ->
+                    val cur = viewModel.retirementPlanParams.value
+                    viewModel.updateRetirementPlanParams(cur.copy(annualInflationRate = (typed / 100.0).coerceIn(0.0, 0.50)))
+                }
             ) {
+                val cur = viewModel.retirementPlanParams.value
                 val tenths = (it * 10f).roundToInt() / 10.0
-                viewModel.updateRetirementPlanParams(params.copy(annualInflationRate = tenths / 100.0))
+                viewModel.updateRetirementPlanParams(cur.copy(annualInflationRate = tenths / 100.0))
             }
 
             SliderInput(
@@ -396,10 +440,16 @@ fun RetirementCalculatorSection(
                 value = (params.preRetirementReturn * 100.0).toFloat(),
                 min = 2f,
                 max = 18f,
-                valueColor = EmeraldGreen
+                valueColor = EmeraldGreen,
+                exactValue = params.preRetirementReturn * 100.0,
+                onExactValue = { typed ->
+                    val cur = viewModel.retirementPlanParams.value
+                    viewModel.updateRetirementPlanParams(cur.copy(preRetirementReturn = (typed / 100.0).coerceIn(0.0, 0.50)))
+                }
             ) {
+                val cur = viewModel.retirementPlanParams.value
                 val tenths = (it * 10f).roundToInt() / 10.0
-                viewModel.updateRetirementPlanParams(params.copy(preRetirementReturn = tenths / 100.0))
+                viewModel.updateRetirementPlanParams(cur.copy(preRetirementReturn = tenths / 100.0))
             }
 
             SliderInput(
@@ -408,10 +458,16 @@ fun RetirementCalculatorSection(
                 value = (params.postRetirementReturn * 100.0).toFloat(),
                 min = 1f,
                 max = 14f,
-                valueColor = CyanAccent
+                valueColor = CyanAccent,
+                exactValue = params.postRetirementReturn * 100.0,
+                onExactValue = { typed ->
+                    val cur = viewModel.retirementPlanParams.value
+                    viewModel.updateRetirementPlanParams(cur.copy(postRetirementReturn = (typed / 100.0).coerceIn(0.0, 0.50)))
+                }
             ) {
+                val cur = viewModel.retirementPlanParams.value
                 val tenths = (it * 10f).roundToInt() / 10.0
-                viewModel.updateRetirementPlanParams(params.copy(postRetirementReturn = tenths / 100.0))
+                viewModel.updateRetirementPlanParams(cur.copy(postRetirementReturn = tenths / 100.0))
             }
 
             SliderInput(
@@ -420,9 +476,18 @@ fun RetirementCalculatorSection(
                 value = params.currentRetirementSavings.toFloat().coerceAtMost(maxSavings),
                 min = 0f,
                 max = maxSavings,
-                valueColor = TextPrimary
+                valueColor = TextPrimary,
+                testTag = "retirement_savings_slider",
+                isMoney = true,
+                maxTypedValue = maxTypedMoney,
+                exactValue = params.currentRetirementSavings,
+                onExactValue = { typed ->
+                    val cur = viewModel.retirementPlanParams.value
+                    viewModel.updateRetirementPlanParams(cur.copy(currentRetirementSavings = typed.coerceAtLeast(0.0)))
+                }
             ) {
-                viewModel.updateRetirementPlanParams(params.copy(currentRetirementSavings = it.toDouble()))
+                val cur = viewModel.retirementPlanParams.value
+                viewModel.updateRetirementPlanParams(cur.copy(currentRetirementSavings = it.toDouble()))
             }
         }
     }
@@ -441,7 +506,7 @@ fun RetirementCalculatorSection(
             Text(
                 text = "INFLATION-ADJUSTED RETIREMENT SUMMARY",
                 color = TextSecondary,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.sp
             )
@@ -483,8 +548,11 @@ fun RetirementCalculatorSection(
 
     Button(
         onClick = {
-            viewModel.syncRetirementPlanToFire()
-            onFeedback("Synced retirement ages, inflation & ${viewModel.formatShortCurrency(result.requiredMonthlySip)}/mo SIP to FIRE")
+            if (!viewModel.syncRetirementPlanToFire()) {
+                onFeedback("Add some spending first")
+            } else {
+                onFeedback("Synced retirement ages, inflation & ${viewModel.formatShortCurrency(result.requiredMonthlySip)}/mo SIP to FIRE")
+            }
         },
         modifier = Modifier
             .fillMaxWidth()

@@ -67,12 +67,12 @@ fun PortfolioCashflowAndProCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("AUTOMATED CASHFLOW LINK", color = CyanAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text("AUTOMATED CASHFLOW LINK", color = CyanAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                     Spacer(Modifier.height(3.dp))
                     Text(
                         text = "Scheduled SIP: ${formatShort(cashflowSummary.monthlyPortfolioAutoContribution)}/mo • Net Surplus: ${formatShort(cashflowSummary.netMonthlyCashflow)}/mo",
                         color = TextSecondary,
-                        fontSize = 11.sp
+                        fontSize = 12.sp
                     )
                 }
             }
@@ -131,7 +131,7 @@ fun PortfolioCashflowAndProCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = AmberGold, modifier = Modifier.size(16.dp))
-                    Text("PRO PORTFOLIO ANALYTICS", color = AmberGold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text("PRO PORTFOLIO ANALYTICS", color = AmberGold, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 }
                 Spacer(Modifier.height(8.dp))
                 InsightRow("Est. Annual Passive Yield", formatCurrency(estAnnualYieldIncome), EmeraldGreen)

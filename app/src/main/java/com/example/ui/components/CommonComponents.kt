@@ -3,24 +3,36 @@ package com.example.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -38,8 +51,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -52,6 +68,7 @@ import com.example.ui.theme.DeepObsidian
 import com.example.ui.theme.EmeraldGreen
 import com.example.ui.theme.RoseCrimson
 import com.example.ui.theme.SurfaceCard
+import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -60,6 +77,37 @@ import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.AdSize
 import com.google.android.gms.ads.AdView
 import com.google.android.gms.ads.LoadAdError
+import java.math.BigDecimal
+import java.math.RoundingMode
+import kotlin.math.abs
+import kotlin.math.round
+
+fun parseFormattedNumber(raw: String): Double? {
+    val cleaned = raw.trim().replace(",", "").replace(" ", "")
+    if (cleaned.isEmpty()) return null
+    val parsed = cleaned.toDoubleOrNull() ?: return null
+    return if (parsed.isFinite()) parsed else null
+}
+
+private fun formatInitialEditValue(
+    rawValue: Double,
+    wholeNumberOnly: Boolean,
+    isPercent: Boolean
+): String {
+    if (!rawValue.isFinite()) return "0"
+    if (wholeNumberOnly) {
+        return round(rawValue).toLong().toString()
+    }
+    if (isPercent) {
+        val bd = BigDecimal.valueOf(rawValue).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros()
+        return bd.toPlainString()
+    }
+    return if (abs(rawValue - round(rawValue)) < 1e-4) {
+        round(rawValue).toLong().toString()
+    } else {
+        BigDecimal.valueOf(rawValue).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+    }
+}
 
 @Composable
 fun MetricCard(
@@ -69,6 +117,9 @@ fun MetricCard(
     color: Color = TextPrimary,
     modifier: Modifier = Modifier
 ) {
+    var valueFontSizeSp by remember(value) { mutableStateOf(19f) }
+    var readyToDraw by remember(value) { mutableStateOf(false) }
+
     Card(
         colors = CardDefaults.cardColors(containerColor = SurfaceCard),
         shape = RoundedCornerShape(16.dp),
@@ -78,25 +129,34 @@ fun MetricCard(
             Text(
                 text = title.uppercase(),
                 color = TextSecondary,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.sp
+                letterSpacing = 0.8.sp
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = value,
                 color = color,
-                fontSize = 19.sp,
+                fontSize = valueFontSizeSp.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
-                letterSpacing = (-0.5).sp
+                letterSpacing = (-0.5).sp,
+                maxLines = 1,
+                softWrap = false,
+                onTextLayout = { layoutResult ->
+                    if (layoutResult.hasVisualOverflow && valueFontSizeSp > 11f) {
+                        valueFontSizeSp = (valueFontSizeSp - 1.5f).coerceAtLeast(11f)
+                    } else {
+                        readyToDraw = true
+                    }
+                }
             )
             if (subtitle != null) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitle,
                     color = TextMuted,
-                    fontSize = 11.sp
+                    fontSize = 12.sp
                 )
             }
         }
@@ -112,11 +172,19 @@ fun SliderInput(
     max: Float,
     valueColor: Color = EmeraldGreen,
     testTag: String = "",
+    isMoney: Boolean = false,
+    maxTypedValue: Double? = null,
+    wholeNumberOnly: Boolean = false,
+    exactValue: Double? = null,
+    onExactValue: ((Double) -> Unit)? = null,
     onValueChange: (Float) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val safeMax = max.coerceAtLeast(min + 1f)
     val clamped = value.coerceIn(min, safeMax)
+    val isPercent = formattedValue.contains("%")
+
+    var showEditDialog by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.padding(vertical = 6.dp)) {
         Row(
@@ -129,16 +197,41 @@ fun SliderInput(
                 color = TextSecondary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 0.8.sp
+                letterSpacing = 0.8.sp,
+                modifier = Modifier.weight(1f)
             )
-            Text(
-                text = formattedValue,
-                color = valueColor,
-                fontSize = 13.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.SemiBold
-            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { showEditDialog = true }
+                    .background(SurfaceElevated, RoundedCornerShape(8.dp))
+                    .border(1.dp, valueColor.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .then(
+                        if (testTag.isNotEmpty()) Modifier.testTag("${testTag}_value_button")
+                        else Modifier
+                    )
+            ) {
+                Text(
+                    text = formattedValue,
+                    color = valueColor,
+                    fontSize = 13.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = "Edit $label",
+                    tint = valueColor,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
         }
+        Spacer(modifier = Modifier.height(2.dp))
         Slider(
             value = clamped,
             onValueChange = {
@@ -156,6 +249,127 @@ fun SliderInput(
                 .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier)
         )
     }
+
+    if (showEditDialog) {
+        val currentRaw = exactValue ?: value.toDouble()
+        val initialText = formatInitialEditValue(
+            rawValue = currentRaw,
+            wholeNumberOnly = wholeNumberOnly,
+            isPercent = isPercent
+        )
+        var textFieldValue by remember(showEditDialog) {
+            mutableStateOf(
+                TextFieldValue(
+                    text = initialText,
+                    selection = TextRange(0, initialText.length)
+                )
+            )
+        }
+        var inputError by remember(showEditDialog) { mutableStateOf<String?>(null) }
+
+        val effectiveMax = maxTypedValue ?: if (isMoney) 10_000_000_000.0 else safeMax.toDouble()
+        val effectiveMin = if (isMoney) 0.0 else min.toDouble()
+
+        val rangeCaption = if (isMoney) {
+            "Enter an amount from 0 up to ${
+                if (effectiveMax >= 10_000_000_000.0) "10,000,000,000" else "1,000,000,000"
+            }"
+        } else {
+            val minLabel = formatInitialEditValue(effectiveMin, wholeNumberOnly, isPercent)
+            val maxLabel = formatInitialEditValue(effectiveMax, wholeNumberOnly, isPercent)
+            val unitSuffix = if (isPercent) "%" else ""
+            "Allowed range: $minLabel$unitSuffix to $maxLabel$unitSuffix"
+        }
+
+        AlertDialog(
+            onDismissRequest = { showEditDialog = false },
+            containerColor = SurfaceElevated,
+            title = {
+                Text(
+                    text = "Edit $label",
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = rangeCaption,
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+                    OutlinedTextField(
+                        value = textFieldValue,
+                        onValueChange = { updated ->
+                            textFieldValue = updated
+                            inputError = null
+                        },
+                        singleLine = true,
+                        isError = inputError != null,
+                        supportingText = inputError?.let { err -> { Text(err, fontSize = 12.sp) } },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = if (wholeNumberOnly) KeyboardType.Number else KeyboardType.Decimal
+                        ),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                            focusedBorderColor = valueColor,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.24f),
+                            errorBorderColor = RoseCrimson
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("slider_edit_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val parsed = parseFormattedNumber(textFieldValue.text)
+                        if (parsed == null) {
+                            inputError = "Enter a valid number"
+                            return@Button
+                        }
+                        if (wholeNumberOnly && abs(parsed - round(parsed)) > 1e-6) {
+                            inputError = "Enter a whole number"
+                            return@Button
+                        }
+                        if (parsed < effectiveMin || parsed > effectiveMax) {
+                            inputError = "Value must be within allowed range"
+                            return@Button
+                        }
+                        val normalized = if (wholeNumberOnly) {
+                            round(parsed)
+                        } else if (isPercent) {
+                            round(parsed * 100.0) / 100.0
+                        } else {
+                            parsed
+                        }
+                        showEditDialog = false
+                        if (onExactValue != null) {
+                            onExactValue(normalized)
+                        } else {
+                            onValueChange(normalized.toFloat())
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                    modifier = Modifier.testTag("slider_edit_save_button")
+                ) {
+                    Text("Save", color = DeepObsidian, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showEditDialog = false },
+                    modifier = Modifier.testTag("slider_edit_cancel_button")
+                ) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -169,7 +383,7 @@ fun LegendDot(label: String, color: Color) {
                 .size(8.dp)
                 .background(color, RoundedCornerShape(4.dp))
         )
-        Text(label, color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -179,7 +393,8 @@ fun TrajectoryChart(
     formatShort: (Double) -> String,
     modifier: Modifier = Modifier
 ) {
-    val rawMax = trajectory.maxOfOrNull { maxOf(it.grossBalance, it.netBalance, it.targetBalance ?: 0.0) } ?: 1.0
+    val rawMax = trajectory.maxOfOrNull { maxOf(it.grossBalance, it.netBalance, it.targetBalance ?: 0.0) }
+        ?.takeIf { it.isFinite() } ?: 1.0
     val maxVal = if (rawMax <= 0.0) 1.0 else rawMax * 1.08
 
     Column(
@@ -193,8 +408,8 @@ fun TrajectoryChart(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("Peak ${formatShort(rawMax)}", color = TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-            Text("Mid ${formatShort(maxVal * 0.5)}", color = TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            Text("Peak ${formatShort(rawMax)}", color = TextMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+            Text("Mid ${formatShort(maxVal * 0.5)}", color = TextMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         }
         Spacer(modifier = Modifier.height(6.dp))
         Canvas(
@@ -209,7 +424,7 @@ fun TrajectoryChart(
             val xStep = width / (trajectory.size - 1).coerceAtLeast(1).toFloat()
 
             fun getY(value: Double): Float {
-                val norm = (value / maxVal).coerceIn(0.0, 1.0)
+                val norm = if (value.isFinite()) (value / maxVal).coerceIn(0.0, 1.0) else 0.0
                 return (height - norm * height).toFloat()
             }
 
@@ -278,9 +493,9 @@ fun TrajectoryChart(
             val startAge = trajectory.firstOrNull()?.age ?: 0
             val midAge = trajectory.getOrNull(trajectory.size / 2)?.age ?: startAge
             val endAge = trajectory.lastOrNull()?.age ?: startAge
-            Text("Age $startAge", color = TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-            Text("Age $midAge", color = TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-            Text("Age $endAge", color = TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            Text("Age $startAge", color = TextMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+            Text("Age $midAge", color = TextMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+            Text("Age $endAge", color = TextMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         }
     }
 }
@@ -296,9 +511,9 @@ fun DualSeriesChart(
     formatShort: (Double) -> String,
     modifier: Modifier = Modifier
 ) {
-    val maxPrimary = primaryValues.maxOrNull() ?: 0.0
-    val maxSecondary = secondaryValues?.maxOrNull() ?: 0.0
-    val rawMax = maxOf(maxPrimary, maxSecondary)
+    val maxPrimary = primaryValues.filter { it.isFinite() }.maxOrNull() ?: 0.0
+    val maxSecondary = secondaryValues?.filter { it.isFinite() }?.maxOrNull() ?: 0.0
+    val rawMax = maxOf(maxPrimary, maxSecondary).let { if (it.isFinite()) it else 0.0 }
     val maxVal = if (rawMax <= 0.0) 1.0 else rawMax * 1.08
 
     Column(
@@ -311,7 +526,7 @@ fun DualSeriesChart(
         Text(
             text = "Max ${formatShort(rawMax)}",
             color = TextMuted,
-            fontSize = 10.sp,
+            fontSize = 11.sp,
             fontFamily = FontFamily.Monospace
         )
         Spacer(modifier = Modifier.height(6.dp))
@@ -326,7 +541,7 @@ fun DualSeriesChart(
             val xStep = width / (primaryValues.size - 1).coerceAtLeast(1).toFloat()
 
             fun getY(v: Double): Float {
-                val norm = (v / maxVal).coerceIn(0.0, 1.0)
+                val norm = if (v.isFinite()) (v / maxVal).coerceIn(0.0, 1.0) else 0.0
                 return (height - norm * height).toFloat()
             }
 
@@ -358,8 +573,8 @@ fun DualSeriesChart(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(xStartLabel, color = TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-            Text(xEndLabel, color = TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            Text(xStartLabel, color = TextMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+            Text(xEndLabel, color = TextMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         }
     }
 }
@@ -370,7 +585,7 @@ fun MonteCarloFanChart(
     formatShort: (Double) -> String,
     modifier: Modifier = Modifier
 ) {
-    val rawMax = mcResult.percentile90.maxOrNull() ?: 1.0
+    val rawMax = mcResult.percentile90.filter { it.isFinite() }.maxOrNull() ?: 1.0
     val maxVal = if (rawMax <= 0.0) 1.0 else rawMax * 1.05
 
     Column(
@@ -393,7 +608,7 @@ fun MonteCarloFanChart(
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
-        Text("90th Peak: ${formatShort(rawMax)}", color = TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+        Text("90th Peak: ${formatShort(rawMax)}", color = TextMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         Spacer(modifier = Modifier.height(6.dp))
         Canvas(
             modifier = Modifier
@@ -407,7 +622,7 @@ fun MonteCarloFanChart(
             val xStep = width / (count - 1).coerceAtLeast(1).toFloat()
 
             fun getY(v: Double): Float {
-                val norm = (v / maxVal).coerceIn(0.0, 1.0)
+                val norm = if (v.isFinite()) (v / maxVal).coerceIn(0.0, 1.0) else 0.0
                 return (height - norm * height).toFloat()
             }
 
@@ -448,9 +663,9 @@ fun MonteCarloFanChart(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("Yr 0", color = TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-            Text("Yr 20", color = TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-            Text("Yr 40", color = TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            Text("Yr 0", color = TextMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+            Text("Yr 20", color = TextMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+            Text("Yr 40", color = TextMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         }
     }
 }
@@ -496,8 +711,8 @@ fun FinancialDisclaimerFooter(
     Text(
         text = com.example.services.Formatters.FINANCIAL_DISCLAIMER,
         color = TextMuted,
-        fontSize = 11.sp,
-        lineHeight = 16.sp,
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
         modifier = modifier
             .fillMaxWidth()
             .background(SurfaceCard.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
@@ -511,9 +726,9 @@ fun FinancialDisclaimerFooter(
 fun FinancialDisclaimerDialog(
     onDismiss: () -> Unit
 ) {
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = com.example.ui.theme.SurfaceElevated,
+        containerColor = SurfaceElevated,
         title = {
             Text(
                 text = "Educational Planning Disclaimer",
@@ -531,9 +746,9 @@ fun FinancialDisclaimerDialog(
             )
         },
         confirmButton = {
-            androidx.compose.material3.Button(
+            Button(
                 onClick = onDismiss,
-                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.testTag("dismiss_disclaimer_dialog_button")
             ) {

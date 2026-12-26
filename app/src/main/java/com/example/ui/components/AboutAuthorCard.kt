@@ -100,7 +100,7 @@ fun AboutAuthorCard(
                     Text(
                         text = stringResource(id = R.string.about_developer_title),
                         color = TextSecondary,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.2.sp
                     )
@@ -113,7 +113,7 @@ fun AboutAuthorCard(
                     Text(
                         text = "v${BuildConfig.VERSION_NAME}",
                         color = EmeraldGreen,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold
                     )
@@ -151,7 +151,7 @@ fun AboutAuthorCard(
                     Text(
                         text = stringResource(id = R.string.about_developer_subtitle),
                         color = TextMuted,
-                        fontSize = 10.sp
+                        fontSize = 11.sp
                     )
                     Text(
                         text = authorName,
@@ -187,7 +187,7 @@ fun AboutAuthorCard(
                 Text(
                     text = "Financial plans stay on your device. Free tier uses AdMob.",
                     color = TextSecondary,
-                    fontSize = 11.sp
+                    fontSize = 12.sp
                 )
             }
 

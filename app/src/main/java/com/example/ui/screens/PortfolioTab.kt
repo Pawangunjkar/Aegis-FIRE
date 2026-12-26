@@ -36,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -108,7 +109,7 @@ fun PortfolioTab(
             .padding(horizontal = 16.dp)
     ) {
         Spacer(modifier = Modifier.height(12.dp))
-        Text("NET WORTH & PORTFOLIO TRACKER", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+        Text("NET WORTH & PORTFOLIO TRACKER", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
         Spacer(modifier = Modifier.height(10.dp))
 
         // Holistic Net Worth Hero Card
@@ -163,15 +164,15 @@ fun PortfolioTab(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column {
-                        Text("MARKET ASSETS", color = TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text("MARKET ASSETS", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Text(viewModel.formatShortCurrency(summary.totalCurrentValue), color = CyanAccent, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     }
                     Column {
-                        Text("INVESTED COST", color = TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text("INVESTED COST", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Text(viewModel.formatShortCurrency(summary.totalInvestedCost), color = TextSecondary, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("LIABILITIES", color = TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text("LIABILITIES", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Text(
                             text = viewModel.formatShortCurrency(summary.totalLiabilities),
                             color = if (summary.totalLiabilities > 0.0) RoseCrimson else TextSecondary,
@@ -235,7 +236,7 @@ fun PortfolioTab(
                     .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text("ASSET CLASS ALLOCATION", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text("ASSET CLASS ALLOCATION", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(
                         modifier = Modifier
@@ -331,104 +332,139 @@ fun PortfolioTab(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Tracked Asset Cards
-        filteredHoldings.forEach { holding ->
-            val pnl = holding.unrealizedPnL
-            val pnlPct = holding.unrealizedPnLPercent
-            val isProfit = pnl >= 0.0
-
+        // Tracked Asset Cards or Empty State
+        if (holdings.isEmpty()) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = SurfaceCard),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 5.dp)
                     .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                    .testTag("portfolio_empty_state_card")
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("No Assets Tracked Yet", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Add equities, mutual funds, deposits, bonds, or gold to calculate your Net Worth and compound growth.",
+                        color = TextMuted,
+                        fontSize = 12.sp
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = { showAddDialog = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("empty_add_holding_button")
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .background(assetColor(holding.assetType), RoundedCornerShape(5.dp))
-                                )
-                                Text(holding.name, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                if (holding.symbol.isNotBlank()) {
-                                    Text(
-                                        text = holding.symbol,
-                                        color = CyanAccent,
-                                        fontSize = 10.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier
-                                            .background(CyanAccent.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(3.dp))
-                            val unitSummary = if (holding.quantity > 0.0 && holding.currentMarketPrice > 0.0) {
-                                "${holding.quantity} units @ ${viewModel.formatCurrency(holding.currentMarketPrice)}"
-                            } else {
-                                "${holding.assetType.label} • Return ${com.example.services.Formatters.formatRatePercent(holding.expectedReturn)}"
-                            }
-                            Text(unitSummary, color = TextMuted, fontSize = 11.sp)
-                        }
-
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = viewModel.formatCurrency(holding.effectiveMarketValue),
-                                color = TextPrimary,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 15.sp
-                            )
-                            Text(
-                                text = "${if (isProfit) "+" else ""}${viewModel.formatShortCurrency(pnl)} (${if (isProfit) "+" else ""}${String.format(Locale.US, "%.1f", pnlPct)}%)",
-                                color = if (isProfit) EmeraldGreen else RoseCrimson,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
+                        Icon(Icons.Rounded.Add, contentDescription = null, tint = DeepObsidian, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Add Asset", color = DeepObsidian, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
+                }
+            }
+        } else {
+            filteredHoldings.forEach { holding ->
+                val pnl = holding.unrealizedPnL
+                val pnlPct = holding.unrealizedPnLPercent
+                val isProfit = pnl >= 0.0
 
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Cost ${viewModel.formatShortCurrency(holding.effectiveCostBasis)}  •  SIP ${viewModel.formatShortCurrency(holding.monthlyContribution)}/mo",
-                            color = TextSecondary,
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace
-                        )
-                        Row {
-                            IconButton(
-                                onClick = { quickPriceHolding = holding },
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(Icons.Rounded.TrendingUp, contentDescription = "Update Market Price for ${holding.name}", tint = EmeraldGreen, modifier = Modifier.size(18.dp))
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = SurfaceCard),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 5.dp)
+                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .background(assetColor(holding.assetType), RoundedCornerShape(5.dp))
+                                    )
+                                    Text(holding.name, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                    if (holding.symbol.isNotBlank()) {
+                                        Text(
+                                            text = holding.symbol,
+                                            color = CyanAccent,
+                                            fontSize = 11.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier
+                                                .background(CyanAccent.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(3.dp))
+                                val unitSummary = if (holding.quantity > 0.0 && holding.currentMarketPrice > 0.0) {
+                                    "${holding.quantity} units @ ${viewModel.formatCurrency(holding.currentMarketPrice)}"
+                                } else {
+                                    "${holding.assetType.label} • Return ${com.example.services.Formatters.formatRatePercent(holding.expectedReturn)}"
+                                }
+                                Text(unitSummary, color = TextMuted, fontSize = 12.sp)
                             }
-                            IconButton(
-                                onClick = { editingHolding = holding },
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(Icons.Rounded.Edit, contentDescription = "Edit ${holding.name}", tint = TextSecondary, modifier = Modifier.size(18.dp))
+
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = viewModel.formatCurrency(holding.effectiveMarketValue),
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 15.sp
+                                )
+                                Text(
+                                    text = "${if (isProfit) "+" else ""}${viewModel.formatShortCurrency(pnl)} (${if (isProfit) "+" else ""}${String.format(Locale.US, "%.1f", pnlPct)}%)",
+                                    color = if (isProfit) EmeraldGreen else RoseCrimson,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
                             }
-                            IconButton(
-                                onClick = { viewModel.removeHolding(context, holding.id) },
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove ${holding.name}", tint = RoseCrimson, modifier = Modifier.size(18.dp))
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Cost ${viewModel.formatShortCurrency(holding.effectiveCostBasis)}  •  SIP ${viewModel.formatShortCurrency(holding.monthlyContribution)}/mo",
+                                color = TextSecondary,
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Row {
+                                IconButton(
+                                    onClick = { quickPriceHolding = holding },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(Icons.Rounded.TrendingUp, contentDescription = "Update Market Price for ${holding.name}", tint = EmeraldGreen, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(
+                                    onClick = { editingHolding = holding },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = "Edit ${holding.name}", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(
+                                    onClick = { viewModel.removeHolding(context, holding.id) },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove ${holding.name}", tint = RoseCrimson, modifier = Modifier.size(18.dp))
+                                }
                             }
                         }
                     }
@@ -479,7 +515,7 @@ fun PortfolioTab(
                     ) {
                         Column {
                             Text(debt.name, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            Text(debt.category, color = TextMuted, fontSize = 11.sp)
+                            Text(debt.category, color = TextMuted, fontSize = 12.sp)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -507,7 +543,11 @@ fun PortfolioTab(
             value = projectionYears.toFloat(),
             min = 3f,
             max = 35f,
-            valueColor = CyanAccent
+            valueColor = CyanAccent,
+            testTag = "portfolio_projection_years_slider",
+            wholeNumberOnly = true,
+            exactValue = projectionYears.toDouble(),
+            onExactValue = { viewModel.updatePortfolioProjectionYears(it.roundToInt().coerceIn(3, 35)) }
         ) {
             viewModel.updatePortfolioProjectionYears(it.roundToInt())
         }

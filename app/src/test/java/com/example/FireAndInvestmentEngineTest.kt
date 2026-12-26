@@ -256,6 +256,7 @@ class FireAndInvestmentEngineTest {
     fun `view model persists profiles, updates market price and liabilities, and syncs net worth to FIRE`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val vm = FireViewModel()
+        vm.loadExampleDataForTest(context = context, markSampleMode = false)
 
         vm.updateParameters(vm.parameters.value.copy(currentAge = 29, targetAge = 48))
         vm.saveProfile(context, "Early Freedom 48")
@@ -535,6 +536,7 @@ class FireAndInvestmentEngineTest {
     fun `recurring transaction engine posts due income, portfolio SIP, and debt payments idempotently`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val vm = FireViewModel()
+        vm.loadExampleDataForTest(context = context, markSampleMode = false)
 
         val targetHolding = vm.holdings.value.first()
         val targetDebt = vm.debtAccounts.value.first()
@@ -697,6 +699,7 @@ class FireAndInvestmentEngineTest {
     fun `fi score engine tracks portfolio and debt reduction milestones and unlocks achievements dynamically`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val vm = FireViewModel()
+        vm.loadExampleDataForTest(context = context, markSampleMode = false)
 
         val initialScore = vm.fiScoreSummary.value
         assertTrue(initialScore.totalScore in 1..1000)
@@ -770,6 +773,7 @@ class FireAndInvestmentEngineTest {
         assertEquals(true, flowSucceeded)
 
         val vm = FireViewModel()
+        vm.loadExampleDataForTest(context = activity, markSampleMode = false)
         assertNull(vm.pendingInAppReviewMilestone.value)
 
         // Clearing the high-APR card unlocks user's first new FI milestone & schedules Play In-App Review

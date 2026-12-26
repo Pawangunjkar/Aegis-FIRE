@@ -550,6 +550,22 @@ data class BudgetPlanSummary(
     val smsCreditsIncluded: Double = 0.0
 )
 
+@JsonClass(generateAdapter = true)
+data class BudgetCategorySnapshot(
+    val name: String,
+    val monthlyLimit: Double,
+    val spent: Double
+)
+
+@JsonClass(generateAdapter = true)
+data class BudgetMonthRecord(
+    val yearMonth: String,
+    val monthlyIncome: Double,
+    val totalLimit: Double,
+    val totalSpent: Double,
+    val categories: List<BudgetCategorySnapshot> = emptyList()
+)
+
 enum class FiAchievementCategory(val label: String) {
     PORTFOLIO("Portfolio"),
     DEBT("Debt Crush"),
@@ -593,7 +609,8 @@ data class FiScoreSummary(
     val debtReductionRatio: Double,
     val unlockedCount: Int,
     val totalAchievements: Int,
-    val achievements: List<FiAchievement>
+    val achievements: List<FiAchievement>,
+    val hasAssetsOrDebt: Boolean = true
 )
 
 enum class DailyWisdomCategory(val label: String) {
@@ -628,7 +645,8 @@ data class SmsTransactionEntry(
     val merchant: String,
     val category: String,
     val appliedBudgetCategoryId: String? = null,
-    val importedAtMillis: Long = System.currentTimeMillis()
+    val importedAtMillis: Long = System.currentTimeMillis(),
+    val yearMonth: String = ""
 )
 
 data class ParsedSmsDraft(
@@ -639,7 +657,8 @@ data class ParsedSmsDraft(
     val sourceName: String,
     val merchant: String,
     val suggestedCategory: String,
-    val isDuplicate: Boolean = false
+    val isDuplicate: Boolean = false,
+    val isNotPayment: Boolean = false
 )
 
 data class SourceLedgerBreakdown(
@@ -698,5 +717,7 @@ data class AegisFullBackup(
     val customBudgetIncome: Double = 7_500.0,
     val smsEntries: List<SmsTransactionEntry> = emptyList(),
     val bookmarkedTipIds: List<Int> = emptyList(),
-    val savedProfiles: Map<String, FireParameters> = emptyMap()
+    val savedProfiles: Map<String, FireParameters> = emptyMap(),
+    val budgetMonth: String? = null,
+    val budgetHistory: List<BudgetMonthRecord> = emptyList()
 )

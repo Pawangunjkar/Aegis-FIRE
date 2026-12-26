@@ -106,7 +106,7 @@ fun BudgetCategoryDialog(
         },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                Text("QUICK CATEGORY PRESETS", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Text("QUICK CATEGORY PRESETS", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Spacer(Modifier.height(4.dp))
                 Row(
                     modifier = Modifier
@@ -118,7 +118,7 @@ fun BudgetCategoryDialog(
                         FilterChip(
                             selected = name.trim().equals(preset, ignoreCase = true),
                             onClick = { name = preset },
-                            label = { Text(preset, fontSize = 11.sp) },
+                            label = { Text(preset, fontSize = 12.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = AmberGold,
                                 selectedLabelColor = DeepObsidian,
@@ -188,7 +188,7 @@ fun BudgetCategoryDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Essential Expense", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        Text("Tag as fixed/core need vs discretionary", color = TextMuted, fontSize = 11.sp)
+                        Text("Tag as fixed/core need vs discretionary", color = TextMuted, fontSize = 12.sp)
                     }
                     Switch(
                         checked = isEssential,
@@ -209,22 +209,22 @@ fun BudgetCategoryDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Auto-linked Recurring:", color = TextSecondary, fontSize = 11.sp)
-                        Text(formatCurrency(matchingRecurring), color = CyanAccent, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        Text("Auto-linked Recurring:", color = TextSecondary, fontSize = 12.sp)
+                        Text(formatCurrency(matchingRecurring), color = CyanAccent, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                     Spacer(Modifier.height(3.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Projected Category Savings:", color = TextSecondary, fontSize = 11.sp)
+                        Text("Projected Category Savings:", color = TextSecondary, fontSize = 12.sp)
                         val meetsTarget = projectedSavings >= parsedTarget
                         Text(
                             text = formatCurrency(projectedSavings),
                             color = if (meetsTarget) EmeraldGreen else if (projectedSavings > 0.0) AmberGold else RoseCrimson,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
+                            fontSize = 12.sp
                         )
                     }
                 }

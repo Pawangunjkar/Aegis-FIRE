@@ -18,6 +18,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +47,7 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
@@ -55,6 +57,7 @@ fun StepUpSipCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
 
     val maxLumpsum = if (isIndian) 1_00_00_000f else 500_000f
     val maxSip = if (isIndian) 3_00_000f else 15_000f
+    val maxTypedMoney = if (isIndian) 10_000_000_000.0 else 1_000_000_000.0
 
     Row(modifier = Modifier.fillMaxWidth()) {
         MetricCard(
@@ -140,28 +143,90 @@ fun StepUpSipCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
             .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            SliderInput("Starting Monthly SIP", viewModel.formatShortCurrency(params.monthlySip), params.monthlySip.toFloat(), 0f, maxSip) {
-                viewModel.updateSipParams(params.copy(monthlySip = it.toDouble()))
+            SliderInput(
+                label = "Starting Monthly SIP",
+                formattedValue = viewModel.formatShortCurrency(params.monthlySip),
+                value = params.monthlySip.toFloat(),
+                min = 0f,
+                max = maxSip,
+                testTag = "step_up_sip_monthly_slider",
+                isMoney = true,
+                maxTypedValue = maxTypedMoney,
+                exactValue = params.monthlySip,
+                onExactValue = { typed ->
+                    val cur = viewModel.sipParams.value
+                    viewModel.updateSipParams(cur.copy(monthlySip = typed))
+                }
+            ) {
+                val cur = viewModel.sipParams.value
+                viewModel.updateSipParams(cur.copy(monthlySip = it.toDouble()))
             }
             SliderInput(
-                "Annual Step-Up Rate",
-                com.example.services.Formatters.formatRatePercent(params.annualStepUpRate),
-                (params.annualStepUpRate * 100).toFloat(),
-                1f,
-                25f,
-                AmberGold,
-                testTag = "step_up_sip_rate_slider"
+                label = "Annual Step-Up Rate",
+                formattedValue = com.example.services.Formatters.formatRatePercent(params.annualStepUpRate),
+                value = (params.annualStepUpRate * 100).toFloat(),
+                min = 1f,
+                max = 25f,
+                valueColor = AmberGold,
+                testTag = "step_up_sip_rate_slider",
+                exactValue = params.annualStepUpRate * 100.0,
+                onExactValue = { typed ->
+                    val cur = viewModel.sipParams.value
+                    viewModel.updateSipParams(cur.copy(annualStepUpRate = typed / 100.0))
+                }
             ) {
-                viewModel.updateSipParams(params.copy(annualStepUpRate = it / 100.0))
+                val cur = viewModel.sipParams.value
+                viewModel.updateSipParams(cur.copy(annualStepUpRate = it / 100.0))
             }
-            SliderInput("Initial Lumpsum", viewModel.formatShortCurrency(params.lumpsum), params.lumpsum.toFloat(), 0f, maxLumpsum) {
-                viewModel.updateSipParams(params.copy(lumpsum = it.toDouble()))
+            SliderInput(
+                label = "Initial Lumpsum",
+                formattedValue = viewModel.formatShortCurrency(params.lumpsum),
+                value = params.lumpsum.toFloat(),
+                min = 0f,
+                max = maxLumpsum,
+                testTag = "step_up_sip_lumpsum_slider",
+                isMoney = true,
+                maxTypedValue = maxTypedMoney,
+                exactValue = params.lumpsum,
+                onExactValue = { typed ->
+                    val cur = viewModel.sipParams.value
+                    viewModel.updateSipParams(cur.copy(lumpsum = typed))
+                }
+            ) {
+                val cur = viewModel.sipParams.value
+                viewModel.updateSipParams(cur.copy(lumpsum = it.toDouble()))
             }
-            SliderInput("Expected Annual Return", com.example.services.Formatters.formatRatePercent(params.expectedReturn), (params.expectedReturn * 100).toFloat(), 1f, 22f, EmeraldGreen) {
-                viewModel.updateSipParams(params.copy(expectedReturn = it / 100.0))
+            SliderInput(
+                label = "Expected Annual Return",
+                formattedValue = com.example.services.Formatters.formatRatePercent(params.expectedReturn),
+                value = (params.expectedReturn * 100).toFloat(),
+                min = 1f,
+                max = 22f,
+                valueColor = EmeraldGreen,
+                exactValue = params.expectedReturn * 100.0,
+                onExactValue = { typed ->
+                    val cur = viewModel.sipParams.value
+                    viewModel.updateSipParams(cur.copy(expectedReturn = typed / 100.0))
+                }
+            ) {
+                val cur = viewModel.sipParams.value
+                viewModel.updateSipParams(cur.copy(expectedReturn = it / 100.0))
             }
-            SliderInput("Horizon", "${params.years} yrs", params.years.toFloat(), 1f, 35f) {
-                viewModel.updateSipParams(params.copy(years = it.roundToInt()))
+            SliderInput(
+                label = "Horizon",
+                formattedValue = "${params.years} yrs",
+                value = params.years.toFloat(),
+                min = 1f,
+                max = 35f,
+                wholeNumberOnly = true,
+                exactValue = params.years.toDouble(),
+                onExactValue = { typed ->
+                    val cur = viewModel.sipParams.value
+                    viewModel.updateSipParams(cur.copy(years = typed.roundToInt().coerceIn(1, 35)))
+                }
+            ) {
+                val cur = viewModel.sipParams.value
+                viewModel.updateSipParams(cur.copy(years = it.roundToInt()))
             }
         }
     }
@@ -173,8 +238,16 @@ fun PpfCalculatorSection(viewModel: FireViewModel) {
     val result by viewModel.ppfResult.collectAsState()
     val fmtInr: (Double) -> String = { viewModel.formatShortCurrency(it, forceIndian = true) }
 
-    var rateText by remember(params.annualInterestRate) {
+    var rateText by remember {
         mutableStateOf(String.format(Locale.US, "%.2f", params.annualInterestRate * 100.0))
+    }
+
+    LaunchedEffect(params.annualInterestRate) {
+        val currentParsed = rateText.toDoubleOrNull()
+        val expectedPct = params.annualInterestRate * 100.0
+        if (currentParsed == null || abs(currentParsed - expectedPct) > 0.005) {
+            rateText = String.format(Locale.US, "%.2f", expectedPct)
+        }
     }
 
     Row(modifier = Modifier.fillMaxWidth()) {
@@ -215,19 +288,52 @@ fun PpfCalculatorSection(viewModel: FireViewModel) {
             .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            SliderInput("Annual Deposit (₹500 – ₹1.5L)", fmtInr(params.yearlyContribution), params.yearlyContribution.toFloat(), 500f, 150_000f, EmeraldGreen) {
-                viewModel.updatePpfParams(params.copy(yearlyContribution = it.toDouble()))
+            SliderInput(
+                label = "Annual Deposit (₹500 – ₹1.5L)",
+                formattedValue = fmtInr(params.yearlyContribution),
+                value = params.yearlyContribution.toFloat(),
+                min = 500f,
+                max = 150_000f,
+                valueColor = EmeraldGreen,
+                testTag = "ppf_deposit_slider",
+                maxTypedValue = 150_000.0,
+                exactValue = params.yearlyContribution,
+                onExactValue = { typed ->
+                    val cur = viewModel.ppfParams.value
+                    viewModel.updatePpfParams(cur.copy(yearlyContribution = typed))
+                }
+            ) {
+                val cur = viewModel.ppfParams.value
+                viewModel.updatePpfParams(cur.copy(yearlyContribution = it.toDouble()))
             }
-            SliderInput("Tenure (15 Yr Lock-in + Extensions)", "${params.tenureYears} yrs", params.tenureYears.toFloat(), 15f, 35f, CyanAccent) {
-                viewModel.updatePpfParams(params.copy(tenureYears = it.roundToInt()))
+            SliderInput(
+                label = "Tenure (15 Yr Lock-in + Extensions)",
+                formattedValue = "${params.tenureYears} yrs",
+                value = params.tenureYears.toFloat(),
+                min = 15f,
+                max = 35f,
+                valueColor = CyanAccent,
+                wholeNumberOnly = true,
+                exactValue = params.tenureYears.toDouble(),
+                onExactValue = { typed ->
+                    val cur = viewModel.ppfParams.value
+                    viewModel.updatePpfParams(cur.copy(tenureYears = typed.roundToInt().coerceIn(15, 35)))
+                }
+            ) {
+                val cur = viewModel.ppfParams.value
+                viewModel.updatePpfParams(cur.copy(tenureYears = it.roundToInt()))
             }
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = rateText,
                 onValueChange = { raw ->
-                    rateText = raw
-                    raw.toDoubleOrNull()?.let { pct ->
-                        viewModel.updatePpfParams(params.copy(annualInterestRate = (pct / 100.0).coerceIn(0.0, 0.15)))
+                    val sanitized = raw.filter { it.isDigit() || it == '.' }
+                    if (sanitized.count { it == '.' } <= 1) {
+                        rateText = sanitized
+                        sanitized.toDoubleOrNull()?.let { pct ->
+                            val cur = viewModel.ppfParams.value
+                            viewModel.updatePpfParams(cur.copy(annualInterestRate = (pct / 100.0).coerceIn(0.0, 0.15)))
+                        }
                     }
                 },
                 label = { Text("PPF Interest Rate (% p.a. — editable)", fontSize = 12.sp) },
@@ -247,7 +353,7 @@ fun PpfCalculatorSection(viewModel: FireViewModel) {
             Text(
                 text = "Current Govt-notified PPF rate defaults to 7.10% p.a. (compounded annually, tax-exempt at all stages).",
                 color = TextMuted,
-                fontSize = 11.sp
+                fontSize = 12.sp
             )
         }
     }
@@ -259,8 +365,16 @@ fun EpfCalculatorSection(viewModel: FireViewModel) {
     val result by viewModel.epfResult.collectAsState()
     val fmtInr: (Double) -> String = { viewModel.formatShortCurrency(it, forceIndian = true) }
 
-    var epfRateText by remember(params.epfInterestRate) {
+    var epfRateText by remember {
         mutableStateOf(String.format(Locale.US, "%.2f", params.epfInterestRate * 100.0))
+    }
+
+    LaunchedEffect(params.epfInterestRate) {
+        val currentParsed = epfRateText.toDoubleOrNull()
+        val expectedPct = params.epfInterestRate * 100.0
+        if (currentParsed == null || abs(currentParsed - expectedPct) > 0.005) {
+            epfRateText = String.format(Locale.US, "%.2f", expectedPct)
+        }
     }
 
     Row(modifier = Modifier.fillMaxWidth()) {
@@ -301,29 +415,104 @@ fun EpfCalculatorSection(viewModel: FireViewModel) {
             .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            SliderInput("Current EPF Balance", fmtInr(params.currentEpfBalance), params.currentEpfBalance.toFloat(), 0f, 5_000_000f) {
-                viewModel.updateEpfParams(params.copy(currentEpfBalance = it.toDouble()))
+            SliderInput(
+                label = "Current EPF Balance",
+                formattedValue = fmtInr(params.currentEpfBalance),
+                value = params.currentEpfBalance.toFloat(),
+                min = 0f,
+                max = 5_000_000f,
+                testTag = "epf_balance_slider",
+                isMoney = true,
+                maxTypedValue = 10_000_000_000.0,
+                exactValue = params.currentEpfBalance,
+                onExactValue = { typed ->
+                    val cur = viewModel.epfParams.value
+                    viewModel.updateEpfParams(cur.copy(currentEpfBalance = typed))
+                }
+            ) {
+                val cur = viewModel.epfParams.value
+                viewModel.updateEpfParams(cur.copy(currentEpfBalance = it.toDouble()))
             }
-            SliderInput("Monthly Basic + DA", fmtInr(params.monthlyBasicDa), params.monthlyBasicDa.toFloat(), 10_000f, 300_000f, CyanAccent) {
-                viewModel.updateEpfParams(params.copy(monthlyBasicDa = it.toDouble()))
+            SliderInput(
+                label = "Monthly Basic + DA",
+                formattedValue = fmtInr(params.monthlyBasicDa),
+                value = params.monthlyBasicDa.toFloat(),
+                min = 10_000f,
+                max = 300_000f,
+                valueColor = CyanAccent,
+                testTag = "epf_salary_slider",
+                isMoney = true,
+                maxTypedValue = 10_000_000_000.0,
+                exactValue = params.monthlyBasicDa,
+                onExactValue = { typed ->
+                    val cur = viewModel.epfParams.value
+                    viewModel.updateEpfParams(cur.copy(monthlyBasicDa = typed))
+                }
+            ) {
+                val cur = viewModel.epfParams.value
+                viewModel.updateEpfParams(cur.copy(monthlyBasicDa = it.toDouble()))
             }
-            SliderInput("Current Age", "${params.currentAge} yrs", params.currentAge.toFloat(), 20f, 55f) {
+            SliderInput(
+                label = "Current Age",
+                formattedValue = "${params.currentAge} yrs",
+                value = params.currentAge.toFloat(),
+                min = 20f,
+                max = 55f,
+                wholeNumberOnly = true,
+                exactValue = params.currentAge.toDouble(),
+                onExactValue = { typed ->
+                    val cur = viewModel.epfParams.value
+                    val safeAge = typed.roundToInt().coerceIn(20, 55)
+                    viewModel.updateEpfParams(cur.copy(currentAge = safeAge, retirementAge = maxOf(safeAge + 1, cur.retirementAge)))
+                }
+            ) {
+                val cur = viewModel.epfParams.value
                 val safeAge = it.roundToInt()
-                viewModel.updateEpfParams(params.copy(currentAge = safeAge, retirementAge = maxOf(safeAge + 1, params.retirementAge)))
+                viewModel.updateEpfParams(cur.copy(currentAge = safeAge, retirementAge = maxOf(safeAge + 1, cur.retirementAge)))
             }
-            SliderInput("Retirement Age", "${params.retirementAge} yrs", params.retirementAge.toFloat(), (params.currentAge + 1).toFloat(), 65f) {
-                viewModel.updateEpfParams(params.copy(retirementAge = it.roundToInt()))
+            SliderInput(
+                label = "Retirement Age",
+                formattedValue = "${params.retirementAge} yrs",
+                value = params.retirementAge.toFloat(),
+                min = (params.currentAge + 1).toFloat(),
+                max = 65f,
+                wholeNumberOnly = true,
+                exactValue = params.retirementAge.toDouble(),
+                onExactValue = { typed ->
+                    val cur = viewModel.epfParams.value
+                    viewModel.updateEpfParams(cur.copy(retirementAge = typed.roundToInt().coerceIn(cur.currentAge + 1, 65)))
+                }
+            ) {
+                val cur = viewModel.epfParams.value
+                viewModel.updateEpfParams(cur.copy(retirementAge = it.roundToInt()))
             }
-            SliderInput("Annual Salary Increment", com.example.services.Formatters.formatRatePercent(params.annualSalaryIncrement), (params.annualSalaryIncrement * 100).toFloat(), 0f, 18f, EmeraldGreen) {
-                viewModel.updateEpfParams(params.copy(annualSalaryIncrement = it / 100.0))
+            SliderInput(
+                label = "Annual Salary Increment",
+                formattedValue = com.example.services.Formatters.formatRatePercent(params.annualSalaryIncrement),
+                value = (params.annualSalaryIncrement * 100).toFloat(),
+                min = 0f,
+                max = 18f,
+                valueColor = EmeraldGreen,
+                exactValue = params.annualSalaryIncrement * 100.0,
+                onExactValue = { typed ->
+                    val cur = viewModel.epfParams.value
+                    viewModel.updateEpfParams(cur.copy(annualSalaryIncrement = typed / 100.0))
+                }
+            ) {
+                val cur = viewModel.epfParams.value
+                viewModel.updateEpfParams(cur.copy(annualSalaryIncrement = it / 100.0))
             }
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = epfRateText,
                 onValueChange = { raw ->
-                    epfRateText = raw
-                    raw.toDoubleOrNull()?.let { pct ->
-                        viewModel.updateEpfParams(params.copy(epfInterestRate = (pct / 100.0).coerceIn(0.0, 0.15)))
+                    val sanitized = raw.filter { it.isDigit() || it == '.' }
+                    if (sanitized.count { it == '.' } <= 1) {
+                        epfRateText = sanitized
+                        sanitized.toDoubleOrNull()?.let { pct ->
+                            val cur = viewModel.epfParams.value
+                            viewModel.updateEpfParams(cur.copy(epfInterestRate = (pct / 100.0).coerceIn(0.0, 0.15)))
+                        }
                     }
                 },
                 label = { Text("EPF Interest Rate (% p.a. — editable)", fontSize = 12.sp) },
@@ -343,7 +532,7 @@ fun EpfCalculatorSection(viewModel: FireViewModel) {
             Text(
                 text = "Includes 12% employee + 3.67% employer EPF share (EPS capped separately) at editable 8.25% default rate.",
                 color = TextMuted,
-                fontSize = 11.sp
+                fontSize = 12.sp
             )
         }
     }

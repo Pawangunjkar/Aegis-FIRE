@@ -116,7 +116,7 @@ fun RoadmapTab(
         Spacer(modifier = Modifier.height(12.dp))
         FiScoreGamificationSection(scoreSummary = fiScoreSummary)
         Spacer(modifier = Modifier.height(18.dp))
-        Text("STRESS TEST & SAVED ROADMAPS", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+        Text("STRESS TEST & SAVED ROADMAPS", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
         Spacer(modifier = Modifier.height(10.dp))
 
         // Pro Advanced Monte Carlo Settings
@@ -195,7 +195,7 @@ fun RoadmapTab(
                     .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text("YEAR 30 RETIREMENT OUTCOME BANDS", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text("YEAR 30 RETIREMENT OUTCOME BANDS", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                     Spacer(Modifier.height(8.dp))
                     PercentileRow("90th Percentile (Bull Market)", viewModel.formatShortCurrency(mc.percentile90[yr30]), EmeraldGreen)
                     PercentileRow("50th Percentile (Median)", viewModel.formatShortCurrency(mc.percentile50[yr30]), CyanAccent)
@@ -302,7 +302,7 @@ fun RoadmapTab(
                 Text(
                     text = if (proState.isProUnlocked) "${savedProfiles.size} • PRO UNLIMITED" else "${savedProfiles.size} / ${FireViewModel.FREE_SCENARIO_LIMIT} Free",
                     color = if (proState.isProUnlocked) AmberGold else TextSecondary,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold
                 )
@@ -411,7 +411,7 @@ fun RoadmapTab(
                     ) {
                         Column {
                             Text(profileName, color = EmeraldGreen, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            Text("Tap to load into FIRE planner", color = TextMuted, fontSize = 11.sp)
+                            Text("Tap to load into FIRE planner", color = TextMuted, fontSize = 12.sp)
                         }
                         IconButton(onClick = { viewModel.deleteProfile(context, profileName) }) {
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete $profileName", tint = RoseCrimson)

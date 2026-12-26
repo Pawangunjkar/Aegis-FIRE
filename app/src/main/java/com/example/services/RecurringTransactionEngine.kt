@@ -41,16 +41,54 @@ object RecurringTransactionEngine {
         return y * 12 + (m - 1)
     }
 
+    private fun formatTotalMonths(totalMonths: Int): String {
+        val year = Math.floorDiv(totalMonths, 12)
+        val month = Math.floorMod(totalMonths, 12) + 1
+        return String.format(Locale.US, "%04d-%02d", year, month)
+    }
+
+    private fun computeDueCycles(
+        tx: RecurringTransaction,
+        yearMonth: String,
+        dayOfMonth: Int
+    ): List<String> {
+        if (!tx.isActive || tx.amount <= 0.0) return emptyList()
+        val currentMonths = parseTotalMonths(yearMonth) ?: return emptyList()
+        val ruleDay = tx.dayOfMonth.coerceIn(1, 28)
+        val lastMonths = parseTotalMonths(tx.lastProcessedYearMonth)
+        if (lastMonths == null) {
+            return if (dayOfMonth >= ruleDay) listOf(yearMonth) else emptyList()
+        }
+        val interval = tx.frequency.monthsInterval.coerceAtLeast(1)
+        val due = mutableListOf<String>()
+        var nextDueMonths = lastMonths + interval
+        while (nextDueMonths <= currentMonths) {
+            if (nextDueMonths < currentMonths || dayOfMonth >= ruleDay) {
+                due.add(formatTotalMonths(nextDueMonths))
+            }
+            nextDueMonths += interval
+        }
+        return if (due.size > MAX_CATCH_UP_CYCLES) {
+            due.takeLast(MAX_CATCH_UP_CYCLES)
+        } else {
+            due
+        }
+    }
+
+    private const val MAX_CATCH_UP_CYCLES = 24
+
     fun isDueForCycle(
         tx: RecurringTransaction,
         yearMonth: String,
         dayOfMonth: Int
     ): Boolean {
         if (!tx.isActive || tx.amount <= 0.0) return false
-        if (dayOfMonth < tx.dayOfMonth.coerceIn(1, 28)) return false
-        val lastMonths = parseTotalMonths(tx.lastProcessedYearMonth) ?: return true
+        val ruleDay = tx.dayOfMonth.coerceIn(1, 28)
+        val lastMonths = parseTotalMonths(tx.lastProcessedYearMonth)
+            ?: return dayOfMonth >= ruleDay
         val currentMonths = parseTotalMonths(yearMonth) ?: return false
-        return (currentMonths - lastMonths) >= tx.frequency.monthsInterval
+        val nextDueMonths = lastMonths + tx.frequency.monthsInterval.coerceAtLeast(1)
+        return nextDueMonths < currentMonths || (nextDueMonths == currentMonths && dayOfMonth >= ruleDay)
     }
 
     fun calculateCashflowSummary(
@@ -126,76 +164,81 @@ object RecurringTransactionEngine {
 
         val updatedTxs = transactions.map { tx ->
             val autoOk = !requireAutoExecuteFlag || tx.autoExecuteOnDue
-            if (!autoOk || !isDueForCycle(tx, yearMonth, dayOfMonth)) {
+            val dueCycles = if (autoOk) computeDueCycles(tx, yearMonth, dayOfMonth) else emptyList()
+            if (dueCycles.isEmpty()) {
                 tx
             } else {
-                executedCount++
-                val note = when (tx.targetLink) {
-                    RecurringTargetLink.PORTFOLIO_SIP -> {
-                        val idx = if (!tx.linkedEntityId.isNullOrBlank()) {
-                            mutableHoldings.indexOfFirst { it.id == tx.linkedEntityId }
-                        } else {
-                            if (mutableHoldings.isNotEmpty()) 0 else -1
-                        }
-                        if (idx >= 0) {
-                            val h = mutableHoldings[idx]
-                            val updatedHolding = if (h.quantity > 0.0 && h.currentMarketPrice > 0.0) {
-                                val addedUnits = tx.amount / h.currentMarketPrice
-                                h.copy(
-                                    quantity = h.quantity + addedUnits,
-                                    currentValue = (h.quantity + addedUnits) * h.currentMarketPrice,
-                                    investedCost = h.effectiveCostBasis + tx.amount
-                                )
+                var lastCycleProcessed = tx.lastProcessedYearMonth
+                for (cycleYearMonth in dueCycles) {
+                    executedCount++
+                    val note = when (tx.targetLink) {
+                        RecurringTargetLink.PORTFOLIO_SIP -> {
+                            val idx = if (!tx.linkedEntityId.isNullOrBlank()) {
+                                mutableHoldings.indexOfFirst { it.id == tx.linkedEntityId }
                             } else {
-                                h.copy(
-                                    currentValue = h.currentValue + tx.amount,
-                                    investedCost = h.investedCost + tx.amount
-                                )
+                                if (mutableHoldings.isNotEmpty()) 0 else -1
                             }
-                            mutableHoldings[idx] = updatedHolding
-                            "Added to ${h.name}"
-                        } else {
-                            "Recorded portfolio auto-SIP cashflow"
+                            if (idx >= 0) {
+                                val h = mutableHoldings[idx]
+                                val updatedHolding = if (h.quantity > 0.0 && h.currentMarketPrice > 0.0) {
+                                    val addedUnits = tx.amount / h.currentMarketPrice
+                                    h.copy(
+                                        quantity = h.quantity + addedUnits,
+                                        currentValue = (h.quantity + addedUnits) * h.currentMarketPrice,
+                                        investedCost = h.effectiveCostBasis + tx.amount
+                                    )
+                                } else {
+                                    h.copy(
+                                        currentValue = h.currentValue + tx.amount,
+                                        investedCost = h.investedCost + tx.amount
+                                    )
+                                }
+                                mutableHoldings[idx] = updatedHolding
+                                "Added to ${h.name}"
+                            } else {
+                                "Recorded portfolio auto-SIP cashflow"
+                            }
+                        }
+
+                        RecurringTargetLink.DEBT_PAYMENT -> {
+                            val idx = if (!tx.linkedEntityId.isNullOrBlank()) {
+                                mutableDebts.indexOfFirst { it.id == tx.linkedEntityId && it.balance > 0.0 }
+                            } else {
+                                mutableDebts.indices
+                                    .filter { mutableDebts[it].balance > 0.0 }
+                                    .maxByOrNull { mutableDebts[it].annualApr }
+                                    ?: -1
+                            }
+                            if (idx >= 0) {
+                                val d = mutableDebts[idx]
+                                val applied = minOf(tx.amount, d.balance)
+                                mutableDebts[idx] = d.copy(balance = (d.balance - applied).coerceAtLeast(0.0))
+                                "Reduced ${d.name} balance"
+                            } else {
+                                "Recorded extra debt repayment"
+                            }
+                        }
+
+                        RecurringTargetLink.GENERAL -> {
+                            "Automated ${tx.type.label.lowercase(Locale.US)} (${tx.category}) posted"
                         }
                     }
 
-                    RecurringTargetLink.DEBT_PAYMENT -> {
-                        val idx = if (!tx.linkedEntityId.isNullOrBlank()) {
-                            mutableDebts.indexOfFirst { it.id == tx.linkedEntityId && it.balance > 0.0 }
-                        } else {
-                            mutableDebts.indices
-                                .filter { mutableDebts[it].balance > 0.0 }
-                                .maxByOrNull { mutableDebts[it].annualApr }
-                                ?: -1
-                        }
-                        if (idx >= 0) {
-                            val d = mutableDebts[idx]
-                            val applied = minOf(tx.amount, d.balance)
-                            mutableDebts[idx] = d.copy(balance = (d.balance - applied).coerceAtLeast(0.0))
-                            "Reduced ${d.name} balance"
-                        } else {
-                            "Recorded extra debt repayment"
-                        }
-                    }
-
-                    RecurringTargetLink.GENERAL -> {
-                        "Automated ${tx.type.label.lowercase(Locale.US)} (${tx.category}) posted"
-                    }
-                }
-
-                newLogs.add(
-                    CashflowExecutionLog(
-                        id = UUID.randomUUID().toString(),
-                        transactionId = tx.id,
-                        title = tx.title,
-                        amount = tx.amount,
-                        type = tx.type,
-                        yearMonth = yearMonth,
-                        executedAtMillis = nowMillis,
-                        summaryNote = note
+                    newLogs.add(
+                        CashflowExecutionLog(
+                            id = UUID.randomUUID().toString(),
+                            transactionId = tx.id,
+                            title = tx.title,
+                            amount = tx.amount,
+                            type = tx.type,
+                            yearMonth = cycleYearMonth,
+                            executedAtMillis = nowMillis,
+                            summaryNote = note
+                        )
                     )
-                )
-                tx.copy(lastProcessedYearMonth = yearMonth)
+                    lastCycleProcessed = cycleYearMonth
+                }
+                tx.copy(lastProcessedYearMonth = lastCycleProcessed)
             }
         }
 
