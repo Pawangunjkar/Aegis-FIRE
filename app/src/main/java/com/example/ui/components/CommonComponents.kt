@@ -494,7 +494,7 @@ fun FinancialDisclaimerFooter(
     modifier: Modifier = Modifier
 ) {
     Text(
-        text = "For education and planning only. Not financial, investment or tax advice. Tax rules change — verify with a qualified professional.",
+        text = com.example.services.Formatters.FINANCIAL_DISCLAIMER,
         color = TextMuted,
         fontSize = 11.sp,
         lineHeight = 16.sp,
@@ -524,7 +524,7 @@ fun FinancialDisclaimerDialog(
         },
         text = {
             Text(
-                text = "For education and planning only. Not financial, investment or tax advice. Tax rules change — verify with a qualified professional.",
+                text = com.example.services.Formatters.FINANCIAL_DISCLAIMER,
                 color = TextSecondary,
                 fontSize = 13.sp,
                 lineHeight = 20.sp

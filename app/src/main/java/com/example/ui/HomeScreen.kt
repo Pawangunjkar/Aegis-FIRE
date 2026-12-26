@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,8 +22,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Calculate
@@ -35,6 +38,7 @@ import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,12 +54,18 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -147,6 +157,7 @@ fun HomeScreen(
 
     var isAdLoading by remember { mutableStateOf(false) }
     var showProDialog by remember { mutableStateOf(false) }
+    var showChangeCurrencyDialog by remember { mutableStateOf(false) }
     var pendingRewardedAction by remember { mutableStateOf<PendingRewardedAction?>(null) }
     var previousTab by remember { mutableStateOf(selectedTab) }
     var hasViewedRoadmapResults by remember { mutableStateOf(false) }
@@ -173,7 +184,7 @@ fun HomeScreen(
         }
     }
 
-    // Re-query Google Play purchases & UMP consent status on resume so pending purchases unlock immediately.
+    // Re-query Google Play purchases & UMP consent status on resume, and persist planner inputs immediately on stop.
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -181,6 +192,8 @@ fun HomeScreen(
                 if (!viewModel.proState.value.isProUnlocked) {
                     ConsentManager.refreshStatus(context)
                 }
+            } else if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.savePlannerInputsNow(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -425,7 +438,7 @@ fun HomeScreen(
                         IconButton(
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                viewModel.toggleCurrency()
+                                showChangeCurrencyDialog = true
                             },
                             modifier = Modifier
                                 .padding(end = 6.dp)
@@ -640,6 +653,21 @@ fun HomeScreen(
         )
     }
 
+    if (showChangeCurrencyDialog) {
+        ChangeCurrencyDialog(
+            targetIsIndian = !isIndian,
+            onDismiss = { showChangeCurrencyDialog = false },
+            onConfirm = { convertNumbers, rate ->
+                showChangeCurrencyDialog = false
+                viewModel.changeCurrency(
+                    context = context,
+                    convertNumbers = convertNumbers,
+                    usdToInrRate = rate
+                )
+            }
+        )
+    }
+
     if (showProDialog) {
         ProUpgradeDialog(
             proState = proState,
@@ -660,6 +688,140 @@ fun HomeScreen(
             }
         )
     }
+}
+
+@Composable
+private fun ChangeCurrencyDialog(
+    targetIsIndian: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (convertNumbers: Boolean, usdToInrRate: Double?) -> Unit
+) {
+    var convertNumbers by remember { mutableStateOf(false) }
+    var rateText by remember { mutableStateOf("") }
+
+    val trimmedRate = rateText.trim()
+    val rateFormatRegex = remember { Regex("""^\d+(\.\d{1,4})?$""") }
+    val parsedRate = if (rateFormatRegex.matches(trimmedRate)) {
+        trimmedRate.toDoubleOrNull()?.takeIf { it in 1.0..1000.0 }
+    } else {
+        null
+    }
+    val canConfirm = !convertNumbers || parsedRate != null
+    val validationError = when {
+        !convertNumbers || trimmedRate.isEmpty() -> null
+        parsedRate == null -> "Enter a rate from 1 to 1000 (up to 4 decimals)"
+        else -> null
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceElevated,
+        title = {
+            Text(
+                text = "Change currency",
+                color = TextPrimary,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = if (targetIsIndian) {
+                        "Switching currency to INR (₹)."
+                    } else {
+                        "Switching currency to USD ($)."
+                    },
+                    color = TextSecondary,
+                    fontSize = 13.sp
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { convertNumbers = false }
+                        .testTag("currency_option_keep"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(
+                        selected = !convertNumbers,
+                        onClick = { convertNumbers = false },
+                        colors = RadioButtonDefaults.colors(selectedColor = EmeraldGreen)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "Keep my numbers, change only the currency sign",
+                        color = TextPrimary,
+                        fontSize = 13.sp
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { convertNumbers = true }
+                        .testTag("currency_option_convert"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(
+                        selected = convertNumbers,
+                        onClick = { convertNumbers = true },
+                        colors = RadioButtonDefaults.colors(selectedColor = EmeraldGreen)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "Convert my numbers",
+                        color = TextPrimary,
+                        fontSize = 13.sp
+                    )
+                }
+                if (convertNumbers) {
+                    OutlinedTextField(
+                        value = rateText,
+                        onValueChange = { raw ->
+                            rateText = raw.filter { it.isDigit() || it == '.' }
+                        },
+                        label = { Text("1 US dollar = ___ rupees") },
+                        singleLine = true,
+                        isError = validationError != null,
+                        supportingText = validationError?.let { err -> { Text(err) } },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                            focusedBorderColor = EmeraldGreen,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
+                            focusedLabelColor = EmeraldGreen,
+                            unfocusedLabelColor = TextSecondary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("currency_exchange_rate_input")
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(convertNumbers, parsedRate) },
+                enabled = canConfirm,
+                colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                modifier = Modifier.testTag("currency_confirm_button")
+            ) {
+                Text("Apply", color = DeepObsidian, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("currency_cancel_button")
+            ) {
+                Text("Cancel", color = TextSecondary)
+            }
+        }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

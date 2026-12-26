@@ -60,7 +60,7 @@ fun StepUpSipCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
         MetricCard(
             title = "Step-Up Maturity",
             value = viewModel.formatShortCurrency(comparison.stepUpResult.maturityValue),
-            subtitle = "+${(params.annualStepUpRate * 100).roundToInt()}%/yr step-up",
+            subtitle = "+${com.example.services.Formatters.formatRatePercent(params.annualStepUpRate)}/yr step-up",
             color = EmeraldGreen,
             modifier = Modifier.weight(1f)
         )
@@ -85,7 +85,7 @@ fun StepUpSipCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Step-Up Corpus (${(params.annualStepUpRate * 100).roundToInt()}%/yr)", color = TextSecondary, fontSize = 12.sp)
+                Text("Step-Up Corpus (${com.example.services.Formatters.formatRatePercent(params.annualStepUpRate)}/yr)", color = TextSecondary, fontSize = 12.sp)
                 Text(
                     viewModel.formatShortCurrency(comparison.stepUpResult.maturityValue),
                     color = EmeraldGreen,
@@ -145,7 +145,7 @@ fun StepUpSipCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
             }
             SliderInput(
                 "Annual Step-Up Rate",
-                "${(params.annualStepUpRate * 100).roundToInt()}%",
+                com.example.services.Formatters.formatRatePercent(params.annualStepUpRate),
                 (params.annualStepUpRate * 100).toFloat(),
                 1f,
                 25f,
@@ -157,7 +157,7 @@ fun StepUpSipCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
             SliderInput("Initial Lumpsum", viewModel.formatShortCurrency(params.lumpsum), params.lumpsum.toFloat(), 0f, maxLumpsum) {
                 viewModel.updateSipParams(params.copy(lumpsum = it.toDouble()))
             }
-            SliderInput("Expected Annual Return", "${(params.expectedReturn * 100).roundToInt()}%", (params.expectedReturn * 100).toFloat(), 1f, 22f, EmeraldGreen) {
+            SliderInput("Expected Annual Return", com.example.services.Formatters.formatRatePercent(params.expectedReturn), (params.expectedReturn * 100).toFloat(), 1f, 22f, EmeraldGreen) {
                 viewModel.updateSipParams(params.copy(expectedReturn = it / 100.0))
             }
             SliderInput("Horizon", "${params.years} yrs", params.years.toFloat(), 1f, 35f) {
@@ -314,7 +314,7 @@ fun EpfCalculatorSection(viewModel: FireViewModel) {
             SliderInput("Retirement Age", "${params.retirementAge} yrs", params.retirementAge.toFloat(), (params.currentAge + 1).toFloat(), 65f) {
                 viewModel.updateEpfParams(params.copy(retirementAge = it.roundToInt()))
             }
-            SliderInput("Annual Salary Increment", "${(params.annualSalaryIncrement * 100).roundToInt()}%", (params.annualSalaryIncrement * 100).toFloat(), 0f, 18f, EmeraldGreen) {
+            SliderInput("Annual Salary Increment", com.example.services.Formatters.formatRatePercent(params.annualSalaryIncrement), (params.annualSalaryIncrement * 100).toFloat(), 0f, 18f, EmeraldGreen) {
                 viewModel.updateEpfParams(params.copy(annualSalaryIncrement = it / 100.0))
             }
             Spacer(Modifier.height(8.dp))

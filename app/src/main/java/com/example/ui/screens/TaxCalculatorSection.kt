@@ -341,7 +341,7 @@ fun TaxCalculatorSection(
                 ) {
                     Icon(Icons.Rounded.Savings, contentDescription = null, tint = AmberGold, modifier = Modifier.size(16.dp))
                     Text(
-                        text = "FY 2025-26 New Regime: ₹75,000 standard deduction + 87A zero-tax rebate up to ₹12L taxable (with marginal relief).",
+                        text = "Tax Year 2026-27 New Regime: ₹75,000 standard deduction + 87A zero-tax rebate up to ₹12L taxable (with marginal relief).",
                         color = TextSecondary,
                         fontSize = 11.sp
                     )
@@ -456,6 +456,11 @@ fun TaxCalculatorSection(
             Spacer(Modifier.height(10.dp))
             TaxSummaryRow("Ordinary Income Tax (After Rebate)", fmtShort(result.ordinaryIncomeTax), TextPrimary)
             TaxSummaryRow("Capital Gains Tax", fmtShort(result.capitalGainsTax), AmberGold)
+            if (isIndianTax) {
+                TaxSummaryRow("Surcharge", fmtShort(result.surcharge), RoseCrimson)
+            } else {
+                TaxSummaryRow("Net Investment Income Tax", fmtShort(result.netInvestmentIncomeTax), RoseCrimson)
+            }
             if (result.cessOrSurtax > 0.0) {
                 TaxSummaryRow("4% Health & Education Cess", fmtShort(result.cessOrSurtax), RoseCrimson)
             }

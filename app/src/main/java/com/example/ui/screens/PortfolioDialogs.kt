@@ -308,7 +308,7 @@ fun HoldingEditorDialog(
                 Spacer(Modifier.height(6.dp))
                 SliderInput(
                     label = "Expected Annual Return",
-                    formattedValue = "${String.format(Locale.US, "%.1f", returnPct)}%",
+                    formattedValue = com.example.services.Formatters.formatPercentValue(returnPct.toDouble()),
                     value = returnPct,
                     min = 1f,
                     max = 22f,
@@ -316,7 +316,7 @@ fun HoldingEditorDialog(
                 ) { returnPct = it }
                 SliderInput(
                     label = "Tax Rate",
-                    formattedValue = "${taxPct.roundToInt()}%",
+                    formattedValue = com.example.services.Formatters.formatPercentValue(taxPct.toDouble()),
                     value = taxPct,
                     min = 0f,
                     max = 40f,

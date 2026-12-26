@@ -376,7 +376,7 @@ fun PortfolioTab(
                             val unitSummary = if (holding.quantity > 0.0 && holding.currentMarketPrice > 0.0) {
                                 "${holding.quantity} units @ ${viewModel.formatCurrency(holding.currentMarketPrice)}"
                             } else {
-                                "${holding.assetType.label} • Return ${(holding.expectedReturn * 100).roundToInt()}%"
+                                "${holding.assetType.label} • Return ${com.example.services.Formatters.formatRatePercent(holding.expectedReturn)}"
                             }
                             Text(unitSummary, color = TextMuted, fontSize = 11.sp)
                         }

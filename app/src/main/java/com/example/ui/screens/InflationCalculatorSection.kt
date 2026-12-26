@@ -228,7 +228,7 @@ fun InflationCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
 
             SliderInput(
                 label = "Inflation Rate Slider",
-                formattedValue = "${String.format(Locale.US, "%.1f", params.annualInflationRate * 100.0)}%",
+                formattedValue = com.example.services.Formatters.formatRatePercent(params.annualInflationRate),
                 value = (params.annualInflationRate * 100.0).toFloat(),
                 min = 0f,
                 max = 15f,
@@ -253,7 +253,7 @@ fun InflationCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
 
             SliderInput(
                 label = "Expected Savings Yield",
-                formattedValue = "${String.format(Locale.US, "%.1f", params.expectedSavingsYield * 100.0)}%",
+                formattedValue = com.example.services.Formatters.formatRatePercent(params.expectedSavingsYield),
                 value = (params.expectedSavingsYield * 100.0).toFloat(),
                 min = 0f,
                 max = 18f,

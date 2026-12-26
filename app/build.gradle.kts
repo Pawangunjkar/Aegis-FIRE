@@ -118,6 +118,56 @@ secrets {
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
 
+val validateReleaseAdMobIds by tasks.registering {
+  group = "verification"
+  description = "Validates that release AdMob IDs from environment or .env are valid production IDs."
+
+  val keys = listOf(
+    "ADMOB_APP_ID",
+    "ADMOB_BANNER_ID",
+    "ADMOB_INTERSTITIAL_ID",
+    "ADMOB_REWARDED_ID"
+  )
+  val resolvedValues = keys.associateWith { key ->
+    (System.getenv(key) ?: envProperties.getProperty(key))
+      ?.trim()
+      ?.trim('"')
+      .orEmpty()
+  }
+
+  doLast {
+    val appIdPattern = """^ca-app-pub-\d{16}~\d{10}$"""
+    val unitIdPattern = """^ca-app-pub-\d{16}/\d{10}$"""
+    val appIdRegex = Regex(appIdPattern)
+    val unitIdRegex = Regex(unitIdPattern)
+    val testPublisherId = "3940256099942544"
+
+    val errors = mutableListOf<String>()
+    resolvedValues.forEach { (key, rawValue) ->
+      val pattern = if (key == "ADMOB_APP_ID") appIdRegex else unitIdRegex
+      when {
+        rawValue.isEmpty() ->
+          errors.add("$key is missing or empty.")
+        rawValue.contains(testPublisherId) ->
+          errors.add("$key uses Google's test publisher ID ($testPublisherId), which is forbidden in release builds.")
+        !pattern.matches(rawValue) ->
+          errors.add("$key has invalid format '$rawValue' (expected ${pattern.pattern}).")
+      }
+    }
+
+    if (errors.isNotEmpty()) {
+      throw GradleException(
+        "Invalid or missing AdMob configuration for release build:\n - " +
+          errors.joinToString("\n - ")
+      )
+    }
+  }
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+  dependsOn(validateReleaseAdMobIds)
+}
+
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {

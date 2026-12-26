@@ -380,7 +380,7 @@ fun RetirementCalculatorSection(
 
             SliderInput(
                 label = "Expected Inflation Rate",
-                formattedValue = "${String.format(Locale.US, "%.1f", params.annualInflationRate * 100.0)}%",
+                formattedValue = com.example.services.Formatters.formatRatePercent(params.annualInflationRate),
                 value = (params.annualInflationRate * 100.0).toFloat(),
                 min = 0f,
                 max = 15f,
@@ -392,7 +392,7 @@ fun RetirementCalculatorSection(
 
             SliderInput(
                 label = "Pre-Retirement Return",
-                formattedValue = "${String.format(Locale.US, "%.1f", params.preRetirementReturn * 100.0)}%",
+                formattedValue = com.example.services.Formatters.formatRatePercent(params.preRetirementReturn),
                 value = (params.preRetirementReturn * 100.0).toFloat(),
                 min = 2f,
                 max = 18f,
@@ -404,7 +404,7 @@ fun RetirementCalculatorSection(
 
             SliderInput(
                 label = "Post-Retirement Return",
-                formattedValue = "${String.format(Locale.US, "%.1f", params.postRetirementReturn * 100.0)}%",
+                formattedValue = com.example.services.Formatters.formatRatePercent(params.postRetirementReturn),
                 value = (params.postRetirementReturn * 100.0).toFloat(),
                 min = 1f,
                 max = 14f,

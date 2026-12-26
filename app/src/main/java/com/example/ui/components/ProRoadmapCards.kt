@@ -145,7 +145,7 @@ fun AdvancedMonteCarloCard(
                 }
                 SliderInput(
                     label = "Return Volatility (σ)",
-                    formattedValue = "${(settings.returnVolatility * 100).roundToInt()}%",
+                    formattedValue = com.example.services.Formatters.formatRatePercent(settings.returnVolatility),
                     value = (settings.returnVolatility * 100).toFloat(),
                     min = 5f,
                     max = 30f,
@@ -156,7 +156,7 @@ fun AdvancedMonteCarloCard(
                 }
                 SliderInput(
                     label = "Inflation Volatility",
-                    formattedValue = "${(settings.inflationVolatility * 100).roundToInt()}%",
+                    formattedValue = com.example.services.Formatters.formatRatePercent(settings.inflationVolatility),
                     value = (settings.inflationVolatility * 100).toFloat(),
                     min = 0f,
                     max = 6f,

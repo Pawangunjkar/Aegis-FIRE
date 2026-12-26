@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.models.AppTab
 import com.example.providers.FireViewModel
+import com.example.services.FireEngine
 import com.example.ui.components.AboutAuthorDialog
 import com.example.ui.components.AuthorFooterBadge
 import com.example.ui.components.DailyTipCard
@@ -166,10 +167,11 @@ fun FirePlannerTab(
                 modifier = Modifier.weight(1f)
             )
             Spacer(modifier = Modifier.width(12.dp))
+            val earliestFireAge = remember(parameters) { FireEngine.earliestFireAge(parameters) }
             MetricCard(
                 title = "Retirement Runway",
                 value = res?.depletionYear?.let { "Age $it" } ?: "50+ Yrs",
-                subtitle = res?.fireCrossoverAge?.let { "Crosses FIRE at $it" } ?: "Not crossed yet",
+                subtitle = earliestFireAge?.let { "Earliest FIRE age: $it" } ?: "Not before 100",
                 color = if (res?.depletionYear == null) CyanAccent else RoseCrimson,
                 modifier = Modifier.weight(1f)
             )
@@ -309,21 +311,21 @@ fun FirePlannerTab(
             Column(modifier = Modifier.padding(16.dp)) {
                 Text("TAX, RETURN & STEP-UP ASSUMPTIONS", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
                 Spacer(modifier = Modifier.height(8.dp))
-                SliderInput("Expected Return", "${(parameters.expectedReturn * 100).roundToInt()}%", (parameters.expectedReturn * 100).toFloat(), 0f, 22f, valueColor = EmeraldGreen, testTag = "slider_expected_return") {
+                SliderInput("Expected Return", com.example.services.Formatters.formatRatePercent(parameters.expectedReturn), (parameters.expectedReturn * 100).toFloat(), 0f, 22f, valueColor = EmeraldGreen, testTag = "slider_expected_return") {
                     viewModel.updateParameters(parameters.copy(expectedReturn = it / 100.0))
                 }
-                SliderInput("Annual SIP Step-Up", "${(parameters.stepUpRate * 100).roundToInt()}%", (parameters.stepUpRate * 100).toFloat(), 0f, 25f, valueColor = CyanAccent, testTag = "slider_step_up") {
+                SliderInput("Annual SIP Step-Up", com.example.services.Formatters.formatRatePercent(parameters.stepUpRate), (parameters.stepUpRate * 100).toFloat(), 0f, 25f, valueColor = CyanAccent, testTag = "slider_step_up") {
                     viewModel.updateParameters(parameters.copy(stepUpRate = it / 100.0))
                 }
-                SliderInput("Inflation Rate", "${(parameters.inflationRate * 100).roundToInt()}%", (parameters.inflationRate * 100).toFloat(), 0f, 12f, valueColor = AmberGold, testTag = "slider_inflation") {
+                SliderInput("Inflation Rate", com.example.services.Formatters.formatRatePercent(parameters.inflationRate), (parameters.inflationRate * 100).toFloat(), 0f, 12f, valueColor = AmberGold, testTag = "slider_inflation") {
                     viewModel.updateParameters(parameters.copy(inflationRate = it / 100.0))
                 }
-                SliderInput("Capital Gains Tax", "${(parameters.taxRate * 100).roundToInt()}%", (parameters.taxRate * 100).toFloat(), 0f, 40f, valueColor = RoseCrimson, testTag = "slider_tax_rate") {
+                SliderInput("Capital Gains Tax", com.example.services.Formatters.formatRatePercent(parameters.taxRate), (parameters.taxRate * 100).toFloat(), 0f, 40f, valueColor = RoseCrimson, testTag = "slider_tax_rate") {
                     viewModel.updateParameters(parameters.copy(taxRate = it / 100.0))
                 }
                 SliderInput(
                     "Safe Withdrawal Rate",
-                    "${String.format(Locale.US, "%.1f", parameters.safeWithdrawalRate * 100)}%",
+                    com.example.services.Formatters.formatRatePercent(parameters.safeWithdrawalRate),
                     (parameters.safeWithdrawalRate * 100).toFloat(),
                     2f,
                     7f,

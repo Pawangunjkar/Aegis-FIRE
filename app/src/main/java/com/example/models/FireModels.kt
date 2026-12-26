@@ -58,7 +58,7 @@ data class SavedScenarioComparisonItem(
     val params: FireParameters,
     val targetFireNumber: Double,
     val netProjected: Double,
-    val fireAge: Int,
+    val fireAge: Int?,
     val savingsRatePercent: Double,
     val monteCarloSuccessPercent: Double
 )
@@ -161,6 +161,7 @@ data class PortfolioSummary(
     val netWorth: Double = totalCurrentValue
 )
 
+@JsonClass(generateAdapter = true)
 data class SipParams(
     val lumpsum: Double = 25000.0,
     val monthlySip: Double = 1500.0,
@@ -191,6 +192,7 @@ data class StepUpComparisonResult(
     val multiplierVsFlat: Double
 )
 
+@JsonClass(generateAdapter = true)
 data class PpfParams(
     val yearlyContribution: Double = 150_000.0,
     val annualInterestRate: Double = 0.071,
@@ -211,6 +213,7 @@ data class PpfResult(
     val timeline: List<PpfYearPoint>
 )
 
+@JsonClass(generateAdapter = true)
 data class EpfParams(
     val currentAge: Int = 28,
     val retirementAge: Int = 58,
@@ -237,6 +240,7 @@ data class EpfResult(
     val timeline: List<EpfYearPoint>
 )
 
+@JsonClass(generateAdapter = true)
 data class SwpParams(
     val initialCorpus: Double = 500000.0,
     val monthlyWithdrawal: Double = 3000.0,
@@ -254,6 +258,7 @@ data class SwpResult(
     val yearlyBalances: List<Double>
 )
 
+@JsonClass(generateAdapter = true)
 data class FdParams(
     val principal: Double = 100000.0,
     val annualRate: Double = 0.0725,
@@ -271,6 +276,7 @@ data class FdResult(
     val effectivePostTaxYield: Double
 )
 
+@JsonClass(generateAdapter = true)
 data class GoalParams(
     val targetGoal: Double = 250000.0,
     val currentSavings: Double = 20000.0,
@@ -288,6 +294,7 @@ data class GoalResult(
     val requiredMonthlySipStepUp10: Double
 )
 
+@JsonClass(generateAdapter = true)
 data class InflationImpactParams(
     val goalAmountToday: Double = 100000.0,
     val annualInflationRate: Double = 0.06,
@@ -368,6 +375,7 @@ enum class TaxRegime(val label: String, val isIndian: Boolean) {
     IN_NEW("India New Regime", true)
 }
 
+@JsonClass(generateAdapter = true)
 data class TaxParams(
     val regime: TaxRegime = TaxRegime.US_SINGLE,
     val annualIncome: Double = 110_000.0,
@@ -393,6 +401,8 @@ data class TaxResult(
     val taxableIncome: Double,
     val ordinaryIncomeTax: Double,
     val capitalGainsTax: Double,
+    val surcharge: Double = 0.0,
+    val netInvestmentIncomeTax: Double = 0.0,
     val cessOrSurtax: Double,
     val totalTaxLiability: Double,
     val netTakeHomeIncome: Double,
@@ -402,6 +412,7 @@ data class TaxResult(
     val bracketBreakdown: List<TaxBracketSlice>
 )
 
+@JsonClass(generateAdapter = true)
 data class RetirementPlanParams(
     val currentAge: Int = 30,
     val retirementAge: Int = 60,
@@ -649,13 +660,34 @@ data class SmsLedgerSummary(
 )
 
 @JsonClass(generateAdapter = true)
+data class PlannerInputs(
+    val isIndianCurrency: Boolean? = null,
+    val fireParameters: FireParameters? = null,
+    val monteCarloSettings: MonteCarloSettings? = null,
+    val sipParams: SipParams? = null,
+    val ppfParams: PpfParams? = null,
+    val epfParams: EpfParams? = null,
+    val swpParams: SwpParams? = null,
+    val fdParams: FdParams? = null,
+    val goalParams: GoalParams? = null,
+    val inflationParams: InflationImpactParams? = null,
+    val taxParams: TaxParams? = null,
+    val retirementPlanParams: RetirementPlanParams? = null,
+    val extraDebtPayment: Double? = null,
+    val debtStrategy: DebtPayoffStrategy? = null,
+    val portfolioProjectionYears: Int? = null
+)
+
+@JsonClass(generateAdapter = true)
 data class AegisFullBackup(
     val appIdentifier: String = "com.pawangunjkar.aegisfire",
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val exportedAtMillis: Long = System.currentTimeMillis(),
     val isIndianCurrency: Boolean = false,
     val fireParameters: FireParameters = FireParameters(),
     val monteCarloSettings: MonteCarloSettings = MonteCarloSettings(),
+    val plannerInputs: PlannerInputs? = null,
+    val peakDebtBalance: Double? = null,
     val holdings: List<AssetHolding> = emptyList(),
     val liabilities: List<LiabilityItem> = emptyList(),
     val debtAccounts: List<DebtAccount> = emptyList(),

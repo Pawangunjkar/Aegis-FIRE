@@ -93,6 +93,52 @@ object FireEngine {
         )
     }
 
+    fun earliestFireAge(params: FireParameters): Int? {
+        if (params.currentAge > 100) return null
+
+        val r = params.expectedReturn
+        val s = params.stepUpRate
+        val p0 = params.currentSavings
+        val c0 = params.monthlySip
+        val i = params.inflationRate
+        val tau = params.taxRate
+        val swr = if (params.safeWithdrawalRate > 0) params.safeWithdrawalRate else 0.04
+        val rm = if (r > 0) (1.0 + r).pow(1.0 / 12.0) - 1.0 else 0.0
+
+        var totalInvested = p0
+        var currentGross = p0
+
+        val startTarget = params.monthlyExpense * 12.0 / swr
+        if (currentGross >= startTarget) {
+            return params.currentAge
+        }
+
+        val maxYears = 100 - params.currentAge
+        for (k in 1..maxYears) {
+            val ck = c0 * (1.0 + s).pow(k - 1.0)
+            totalInvested += ck * 12.0
+
+            if (r == 0.0) {
+                currentGross += ck * 12.0
+            } else {
+                currentGross *= (1.0 + r)
+                var yearContributions = 0.0
+                for (m in 1..12) {
+                    val monthsRemaining = 12 - m
+                    yearContributions += ck * (1.0 + rm).pow(monthsRemaining.toDouble())
+                }
+                currentGross += yearContributions
+            }
+
+            val netBalance = totalInvested + (currentGross - totalInvested) * (1.0 - tau)
+            val targetAtAge = params.monthlyExpense * 12.0 * (1.0 + i).pow(k.toDouble()) / swr
+            if (netBalance >= targetAtAge) {
+                return params.currentAge + k
+            }
+        }
+        return null
+    }
+
     suspend fun runMonteCarloSimulation(
         params: FireParameters,
         startBalance: Double,

@@ -20,23 +20,108 @@ import java.io.File
 import java.io.FileOutputStream
 import java.text.NumberFormat
 import java.util.Locale
-import kotlin.math.roundToInt
 
 object PdfExportService {
 
-    fun generateRoadmapPdfFile(
-        context: Context,
+    private const val PAGE_WIDTH = 612
+    private const val PAGE_HEIGHT = 792
+    private const val MARGIN_X = 44f
+    private const val RIGHT_X = 568f
+    internal const val MAX_TEXT_WIDTH = RIGHT_X - MARGIN_X
+    private const val TOP_Y = 56f
+    private const val BOTTOM_CONTENT_LIMIT = 736f
+
+    internal data class RenderedPdfLine(
+        val text: String,
+        val pageIndex: Int,
+        val y: Float,
+        val widthPx: Float
+    )
+
+    internal data class PdfLayoutResult(
+        val pageCount: Int,
+        val lines: List<RenderedPdfLine>,
+        val disclaimerLines: List<RenderedPdfLine>
+    )
+
+    internal fun measureTextWidth(paint: Paint, text: String): Float {
+        if (text.isEmpty()) return 0f
+        val measured = paint.measureText(text)
+        return if (measured > 0f) measured else text.length * paint.textSize * 0.55f
+    }
+
+    internal fun wrapText(
+        text: String,
+        paint: Paint,
+        maxWidth: Float = MAX_TEXT_WIDTH
+    ): List<String> {
+        if (text.isEmpty()) return listOf("")
+        if (measureTextWidth(paint, text) <= maxWidth) return listOf(text)
+
+        val result = mutableListOf<String>()
+        val words = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        var currentLine = StringBuilder()
+
+        for (word in words) {
+            val candidate = if (currentLine.isEmpty()) word else "$currentLine $word"
+            if (measureTextWidth(paint, candidate) <= maxWidth) {
+                if (currentLine.isNotEmpty()) currentLine.append(' ')
+                currentLine.append(word)
+            } else {
+                if (currentLine.isNotEmpty()) {
+                    result.add(currentLine.toString())
+                    currentLine = StringBuilder()
+                }
+                if (measureTextWidth(paint, word) <= maxWidth) {
+                    currentLine.append(word)
+                } else {
+                    var chunk = StringBuilder()
+                    for (ch in word) {
+                        val nextChunk = chunk.toString() + ch
+                        if (chunk.isNotEmpty() && measureTextWidth(paint, nextChunk) > maxWidth) {
+                            result.add(chunk.toString())
+                            chunk = StringBuilder().append(ch)
+                        } else {
+                            chunk.append(ch)
+                        }
+                    }
+                    if (chunk.isNotEmpty()) {
+                        currentLine.append(chunk.toString())
+                    }
+                }
+            }
+        }
+        if (currentLine.isNotEmpty()) {
+            result.add(currentLine.toString())
+        }
+        return result
+    }
+
+    internal fun buildRoadmapPdfLayout(
         params: FireParameters,
         result: FireResult,
         mcResult: MonteCarloResult?,
         portfolioSummary: PortfolioSummary?,
         isIndianCurrency: Boolean
-    ): File? {
-        val document = PdfDocument()
-        val pageInfo = PdfDocument.PageInfo.Builder(612, 792, 1).create()
-        val page = document.startPage(pageInfo)
-        val canvas = page.canvas
+    ): PdfLayoutResult {
+        return renderRoadmapPdf(
+            document = null,
+            params = params,
+            result = result,
+            mcResult = mcResult,
+            portfolioSummary = portfolioSummary,
+            isIndianCurrency = isIndianCurrency
+        )
+    }
 
+    private fun renderRoadmapPdf(
+        document: PdfDocument?,
+        params: FireParameters,
+        result: FireResult,
+        mcResult: MonteCarloResult?,
+        portfolioSummary: PortfolioSummary?,
+        isIndianCurrency: Boolean
+    ): PdfLayoutResult {
         val titlePaint = Paint().apply {
             color = Color.rgb(16, 185, 129)
             textSize = 22f
@@ -54,22 +139,72 @@ object PdfExportService {
             textSize = 11.5f
             isAntiAlias = true
         }
+        val disclaimerPaint = Paint().apply {
+            color = Color.rgb(100, 116, 139)
+            textSize = 9.5f
+            isAntiAlias = true
+        }
         val dividerPaint = Paint().apply {
             color = Color.rgb(203, 213, 225)
             strokeWidth = 1f
         }
 
         val formatter = getCurrencyFormatter(isIndianCurrency)
+        val renderedLines = mutableListOf<RenderedPdfLine>()
+        val disclaimerLines = mutableListOf<RenderedPdfLine>()
 
-        var y = 56f
-        canvas.drawText("Aegis FIRE — Financial Independence Roadmap", 44f, y, titlePaint)
-        y += 18f
-        canvas.drawLine(44f, y, 568f, y, dividerPaint)
-        y += 24f
+        var pageNumber = 1
+        var page = document?.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create())
+        var canvas = page?.canvas
+        var y = TOP_Y
 
-        canvas.drawText("Executive Summary", 44f, y, headingPaint)
-        y += 18f
+        fun startNewPage() {
+            if (page != null) {
+                document?.finishPage(page)
+            }
+            pageNumber += 1
+            page = document?.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create())
+            canvas = page?.canvas
+            y = TOP_Y
+        }
 
+        fun ensureSpace(neededHeight: Float, limit: Float = BOTTOM_CONTENT_LIMIT) {
+            if (y + neededHeight > limit) {
+                startNewPage()
+            }
+        }
+
+        fun drawWrappedLine(text: String, paint: Paint, lineHeight: Float = 16f) {
+            wrapText(text, paint, MAX_TEXT_WIDTH).forEach { wrapped ->
+                ensureSpace(lineHeight)
+                canvas?.drawText(wrapped, MARGIN_X, y, paint)
+                renderedLines.add(
+                    RenderedPdfLine(
+                        text = wrapped,
+                        pageIndex = pageNumber,
+                        y = y,
+                        widthPx = measureTextWidth(paint, wrapped)
+                    )
+                )
+                y += lineHeight
+            }
+        }
+
+        fun drawMilestoneHeader() {
+            ensureSpace(34f)
+            canvas?.drawText("Age", MARGIN_X, y, headingPaint)
+            canvas?.drawText("Gross Balance", 120f, y, headingPaint)
+            canvas?.drawText("Net After-Tax", 290f, y, headingPaint)
+            canvas?.drawText("Target FIRE", 450f, y, headingPaint)
+            renderedLines.add(RenderedPdfLine("Age Gross Balance Net After-Tax Target FIRE", pageNumber, y, MAX_TEXT_WIDTH))
+            y += 16f
+        }
+
+        drawWrappedLine("Aegis FIRE — Financial Independence Roadmap", titlePaint, lineHeight = 20f)
+        canvas?.drawLine(MARGIN_X, y - 2f, RIGHT_X, y - 2f, dividerPaint)
+        y += 20f
+
+        drawWrappedLine("Executive Summary", headingPaint, lineHeight = 18f)
         val summaryLines = listOf(
             "Target FIRE Corpus: ${formatter.format(result.targetFireNumber)}",
             "Coast FIRE Threshold: ${formatter.format(result.coastFireNumber)}",
@@ -79,89 +214,140 @@ object PdfExportService {
             "FIRE Crossover Age: ${result.fireCrossoverAge?.toString() ?: "Not reached by ${params.targetAge}"}",
             "Depletion Projection: ${result.depletionYear?.let { "Age $it" } ?: "Sustainable (>50 yrs)"}"
         )
-        summaryLines.forEach { line ->
-            canvas.drawText(line, 44f, y, bodyPaint)
-            y += 16f
-        }
+        summaryLines.forEach { drawWrappedLine(it, bodyPaint, lineHeight = 16f) }
 
         y += 10f
-        canvas.drawText("Model Assumptions", 44f, y, headingPaint)
-        y += 18f
+        drawWrappedLine("Model Assumptions", headingPaint, lineHeight = 18f)
         val assumptions = listOf(
             "Age Horizon: ${params.currentAge} -> ${params.targetAge} | Current Savings: ${formatter.format(params.currentSavings)}",
-            "Monthly SIP: ${formatter.format(params.monthlySip)} (${(params.stepUpRate * 100).roundToInt()}%/yr step-up) | Monthly Expense: ${formatter.format(params.monthlyExpense)}",
-            "Expected Return: ${(params.expectedReturn * 100).roundToInt()}% | Inflation: ${(params.inflationRate * 100).roundToInt()}% | Tax: ${(params.taxRate * 100).roundToInt()}% | SWR: ${String.format(Locale.US, "%.1f", params.safeWithdrawalRate * 100)}%"
+            "Monthly SIP: ${formatter.format(params.monthlySip)} (${Formatters.formatRatePercent(params.stepUpRate)}/yr step-up) | Monthly Expense: ${formatter.format(params.monthlyExpense)}",
+            "Expected Return: ${Formatters.formatRatePercent(params.expectedReturn)} | Inflation: ${Formatters.formatRatePercent(params.inflationRate)} | Tax: ${Formatters.formatRatePercent(params.taxRate)} | SWR: ${Formatters.formatRatePercent(params.safeWithdrawalRate)}"
         )
-        assumptions.forEach { line ->
-            canvas.drawText(line, 44f, y, bodyPaint)
-            y += 16f
-        }
+        assumptions.forEach { drawWrappedLine(it, bodyPaint, lineHeight = 16f) }
 
         if (mcResult != null) {
             y += 10f
-            canvas.drawText("Monte Carlo Stress Test (1,000 Paths)", 44f, y, headingPaint)
-            y += 18f
-            canvas.drawText(
+            val formattedPaths = NumberFormat.getIntegerInstance(Locale.US).format(mcResult.simulationCount)
+            drawWrappedLine("Monte Carlo Stress Test ($formattedPaths Paths)", headingPaint, lineHeight = 18f)
+            drawWrappedLine(
                 "30-Year Survival: ${String.format(Locale.US, "%.1f", mcResult.longevityProbability)}% | 40-Year Survival: ${String.format(Locale.US, "%.1f", mcResult.longevity40Probability)}%",
-                44f, y, bodyPaint
+                bodyPaint,
+                lineHeight = 16f
             )
-            y += 16f
             val yr30Idx = 30.coerceAtMost(mcResult.percentile50.lastIndex)
-            canvas.drawText(
+            drawWrappedLine(
                 "Year 30 Percentiles -> P10: ${formatter.format(mcResult.percentile10[yr30Idx])} | P50: ${formatter.format(mcResult.percentile50[yr30Idx])} | P90: ${formatter.format(mcResult.percentile90[yr30Idx])}",
-                44f, y, bodyPaint
+                bodyPaint,
+                lineHeight = 16f
             )
-            y += 16f
         }
 
         if (portfolioSummary != null && portfolioSummary.allocationSlices.isNotEmpty()) {
             y += 10f
-            canvas.drawText("Blended Portfolio Snapshot", 44f, y, headingPaint)
-            y += 18f
+            drawWrappedLine("Blended Portfolio Snapshot", headingPaint, lineHeight = 18f)
             val mix = portfolioSummary.allocationSlices.joinToString(" | ") {
                 "${it.assetType.label}: ${String.format(Locale.US, "%.0f", it.percentage)}%"
             }
-            canvas.drawText(mix, 44f, y, bodyPaint)
-            y += 16f
+            drawWrappedLine(mix, bodyPaint, lineHeight = 16f)
         }
 
         y += 12f
-        canvas.drawText("Milestone Schedule (5-Year Checkpoints)", 44f, y, headingPaint)
-        y += 18f
-        canvas.drawText("Age", 44f, y, headingPaint)
-        canvas.drawText("Gross Balance", 120f, y, headingPaint)
-        canvas.drawText("Net After-Tax", 290f, y, headingPaint)
-        canvas.drawText("Target FIRE", 450f, y, headingPaint)
-        y += 16f
+        drawWrappedLine("Milestone Schedule (5-Year Checkpoints)", headingPaint, lineHeight = 18f)
+        drawMilestoneHeader()
 
         val milestones = result.trajectory.filterIndexed { index, pt ->
             index == 0 || pt.age % 5 == 0 || index == result.trajectory.lastIndex
-        }.take(12)
-
-        milestones.forEach { pt ->
-            if (y < 760f) {
-                canvas.drawText("${pt.age}", 44f, y, bodyPaint)
-                canvas.drawText(formatter.format(pt.grossBalance), 120f, y, bodyPaint)
-                canvas.drawText(formatter.format(pt.netBalance), 290f, y, bodyPaint)
-                canvas.drawText(formatter.format(pt.targetBalance ?: result.targetFireNumber), 450f, y, bodyPaint)
-                y += 15f
-            }
         }
 
-        document.finishPage(page)
+        milestones.forEach { pt ->
+            if (y + 15f > BOTTOM_CONTENT_LIMIT) {
+                startNewPage()
+                drawMilestoneHeader()
+            }
+            val grossStr = formatter.format(pt.grossBalance)
+            val netStr = formatter.format(pt.netBalance)
+            val targetStr = formatter.format(pt.targetBalance ?: result.targetFireNumber)
+            canvas?.drawText("${pt.age}", MARGIN_X, y, bodyPaint)
+            canvas?.drawText(grossStr, 120f, y, bodyPaint)
+            canvas?.drawText(netStr, 290f, y, bodyPaint)
+            canvas?.drawText(targetStr, 450f, y, bodyPaint)
+            renderedLines.add(
+                RenderedPdfLine(
+                    text = "${pt.age} | $grossStr | $netStr | $targetStr",
+                    pageIndex = pageNumber,
+                    y = y,
+                    widthPx = minOf(450f + measureTextWidth(bodyPaint, targetStr) - MARGIN_X, MAX_TEXT_WIDTH)
+                )
+            )
+            y += 15f
+        }
 
+        val wrappedDisclaimer = wrapText(Formatters.FINANCIAL_DISCLAIMER, disclaimerPaint, MAX_TEXT_WIDTH)
+        val disclaimerBlockHeight = wrappedDisclaimer.size * 13f
+        val bottomDisclaimerTop = PAGE_HEIGHT - 24f - disclaimerBlockHeight
+        if (y + 18f > bottomDisclaimerTop) {
+            startNewPage()
+        }
+        var disclaimerY = maxOf(y + 16f, bottomDisclaimerTop)
+        canvas?.drawLine(MARGIN_X, disclaimerY - 12f, RIGHT_X, disclaimerY - 12f, dividerPaint)
+        wrappedDisclaimer.forEach { line ->
+            canvas?.drawText(line, MARGIN_X, disclaimerY, disclaimerPaint)
+            val entry = RenderedPdfLine(
+                text = line,
+                pageIndex = pageNumber,
+                y = disclaimerY,
+                widthPx = measureTextWidth(disclaimerPaint, line)
+            )
+            disclaimerLines.add(entry)
+            renderedLines.add(entry)
+            disclaimerY += 13f
+        }
+
+        if (page != null) {
+            document?.finishPage(page)
+        }
+
+        return PdfLayoutResult(
+            pageCount = pageNumber,
+            lines = renderedLines,
+            disclaimerLines = disclaimerLines
+        )
+    }
+
+    fun generateRoadmapPdfFile(
+        context: Context,
+        params: FireParameters,
+        result: FireResult,
+        mcResult: MonteCarloResult?,
+        portfolioSummary: PortfolioSummary?,
+        isIndianCurrency: Boolean
+    ): File? {
+        var document: PdfDocument? = null
         return try {
+            val doc = PdfDocument()
+            document = doc
+            renderRoadmapPdf(
+                document = doc,
+                params = params,
+                result = result,
+                mcResult = mcResult,
+                portfolioSummary = portfolioSummary,
+                isIndianCurrency = isIndianCurrency
+            )
             val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: context.cacheDir
             val file = File(dir, "Aegis_FIRE_Roadmap.pdf")
             FileOutputStream(file).use { out ->
-                document.writeTo(out)
+                doc.writeTo(out)
             }
-            document.close()
             file
         } catch (e: Exception) {
             Log.e("PdfExportService", "Error writing PDF", e)
-            document.close()
             null
+        } finally {
+            try {
+                document?.close()
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -252,9 +438,13 @@ object PdfExportService {
 
     private fun getCurrencyFormatter(isIndian: Boolean): NumberFormat {
         return if (isIndian) {
-            NumberFormat.getCurrencyInstance(Locale("en", "IN"))
+            NumberFormat.getCurrencyInstance(Locale("en", "IN")).apply {
+                maximumFractionDigits = 0
+            }
         } else {
-            NumberFormat.getCurrencyInstance(Locale.US)
+            NumberFormat.getCurrencyInstance(Locale.US).apply {
+                maximumFractionDigits = 0
+            }
         }
     }
 }

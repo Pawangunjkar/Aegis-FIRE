@@ -27,7 +27,9 @@ class MainActivity : ComponentActivity() {
         // AdMob initialization itself is deferred until UMP consent succeeds and Pro is false.
         AdMobService.recordAppLaunch(this)
 
-        handleSharedSmsIntent(intent)
+        if (savedInstanceState == null) {
+            handleSharedSmsIntent(intent)
+        }
 
         enableEdgeToEdge()
         setContent {
@@ -53,11 +55,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleSharedSmsIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+        if (intent == null) return
+        if (intent.getBooleanExtra(EXTRA_SMS_INTENT_HANDLED, false)) return
+        if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
             if (!text.isNullOrEmpty()) {
+                intent.putExtra(EXTRA_SMS_INTENT_HANDLED, true)
                 sharedSmsTextFlow.value = text
             }
         }
+    }
+
+    companion object {
+        private const val EXTRA_SMS_INTENT_HANDLED = "aegis_fire_sms_intent_handled"
     }
 }

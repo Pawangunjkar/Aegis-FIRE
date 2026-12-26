@@ -113,7 +113,7 @@ fun ScenarioComparisonDialog(
                                     maxLines = 1
                                 )
                                 HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-                                ComparisonStat("FIRE Age", "${item.fireAge} yrs", CyanAccent)
+                                ComparisonStat("FIRE Age", item.fireAge?.let { "$it yrs" } ?: "Not before 100", CyanAccent)
                                 ComparisonStat("Corpus Needed", formatShort(item.targetFireNumber), TextPrimary)
                                 ComparisonStat("Net Projected", formatShort(item.netProjected), EmeraldGreen)
                                 ComparisonStat(

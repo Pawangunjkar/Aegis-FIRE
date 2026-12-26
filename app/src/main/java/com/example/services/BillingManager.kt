@@ -58,7 +58,11 @@ class BillingManager(
                     }
                     Triple(true, false, msg)
                 }
-                hasPendingPro -> Triple(null, true, "Purchase pending confirmation from Google Play.")
+                hasPendingPro -> Triple(
+                    null,
+                    true,
+                    if (notifyIfNotFound) "Purchase pending confirmation from Google Play." else null
+                )
                 else -> {
                     val msg = if (notifyIfNotFound) {
                         "No previous Aegis Pro purchase found on this Google account."
@@ -74,7 +78,6 @@ class BillingManager(
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
     private var proProductDetails: ProductDetails? = null
-    private var retryAttempts = 0
 
     private val purchasesUpdatedListener = PurchasesUpdatedListener { billingResult, purchases ->
         when (billingResult.responseCode) {
@@ -106,6 +109,7 @@ class BillingManager(
 
     private val billingClient: BillingClient = BillingClient.newBuilder(appContext)
         .setListener(purchasesUpdatedListener)
+        .enableAutoServiceReconnection()
         .enablePendingPurchases(
             PendingPurchasesParams.newBuilder()
                 .enableOneTimeProducts()
@@ -123,7 +127,6 @@ class BillingManager(
             billingClient.startConnection(object : BillingClientStateListener {
                 override fun onBillingSetupFinished(billingResult: BillingResult) {
                     if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                        retryAttempts = 0
                         queryProProductDetails()
                         queryExistingPurchases(notifyIfNotFound = false)
                     } else {
@@ -134,11 +137,7 @@ class BillingManager(
                 }
 
                 override fun onBillingServiceDisconnected() {
-                    if (retryAttempts < 3) {
-                        retryAttempts++
-                        val delayMs = retryAttempts * 2000L
-                        mainHandler.postDelayed({ startConnection() }, delayMs)
-                    }
+                    // Handled automatically by BillingClient.Builder.enableAutoServiceReconnection()
                 }
             })
         } catch (e: Exception) {
@@ -159,7 +158,8 @@ class BillingManager(
             .setProductList(listOf(product))
             .build()
 
-        billingClient.queryProductDetailsAsync(params) { billingResult, productDetailsList ->
+        billingClient.queryProductDetailsAsync(params) { billingResult, queryProductDetailsResult ->
+            val productDetailsList = queryProductDetailsResult.productDetailsList
             if (billingResult.responseCode == BillingClient.BillingResponseCode.OK && productDetailsList.isNotEmpty()) {
                 val details = productDetailsList.first()
                 proProductDetails = details

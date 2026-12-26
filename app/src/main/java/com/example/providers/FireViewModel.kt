@@ -2,6 +2,7 @@ package com.example.providers
 
 import android.app.Activity
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -33,6 +34,7 @@ import com.example.models.LiabilityItem
 import com.example.models.MonteCarloResult
 import com.example.models.MonteCarloSettings
 import com.example.models.ParsedSmsDraft
+import com.example.models.PlannerInputs
 import com.example.models.PortfolioSummary
 import com.example.models.PpfParams
 import com.example.models.PpfResult
@@ -73,6 +75,8 @@ import com.example.services.TaxEngine
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -264,6 +268,8 @@ class FireViewModel : ViewModel() {
     )
     val fiScoreSummary: StateFlow<FiScoreSummary> = _fiScoreSummary.asStateFlow()
 
+    private var appContext: Context? = null
+    private var savePlannerInputsJob: Job? = null
     private var isHydrating: Boolean = false
     private var hasPromptedFirstMilestoneReview: Boolean = false
     private val _recentAchievementUnlock = MutableStateFlow<FiAchievement?>(null)
@@ -303,6 +309,7 @@ class FireViewModel : ViewModel() {
     private val budgetListAdapter = moshi.adapter<List<BudgetCategoryEntry>>(budgetListType)
     private val smsEntryListType = Types.newParameterizedType(List::class.java, SmsTransactionEntry::class.java)
     private val smsEntryListAdapter = moshi.adapter<List<SmsTransactionEntry>>(smsEntryListType)
+    private val plannerInputsAdapter = moshi.adapter(PlannerInputs::class.java)
 
     init {
         recalculateFire(emitUnlockEvent = false)
@@ -350,6 +357,7 @@ class FireViewModel : ViewModel() {
         val safeTargetAge = params.targetAge.coerceAtLeast(params.currentAge + 1)
         _parameters.value = params.copy(targetAge = safeTargetAge)
         recalculateFire()
+        scheduleSavePlannerInputs()
     }
 
     fun applyFirePreset(name: String) {
@@ -395,106 +403,145 @@ class FireViewModel : ViewModel() {
         updateParameters(preset)
     }
 
-    fun toggleCurrency() {
+    fun changeCurrency(
+        context: Context? = null,
+        convertNumbers: Boolean,
+        usdToInrRate: Double? = null
+    ) {
         val switchingToInr = !_isIndianCurrency.value
-        _isIndianCurrency.value = switchingToInr
-        // Keep financial figures sensible when toggling between USD and INR scales
-        val factor = if (switchingToInr) 25.0 else 1.0 / 25.0
-        val p = _parameters.value
-        _parameters.value = p.copy(
-            currentSavings = (p.currentSavings * factor).coerceAtLeast(0.0),
-            monthlySip = (p.monthlySip * factor).coerceAtLeast(0.0),
-            monthlyExpense = (p.monthlyExpense * factor).coerceAtLeast(500.0),
-            inflationRate = if (switchingToInr && p.inflationRate < 0.04) 0.06 else if (!switchingToInr && p.inflationRate > 0.05) 0.03 else p.inflationRate
-        )
-        recalculateFire(emitUnlockEvent = false)
-
-        updateSipParams(
-            _sipParams.value.let {
-                it.copy(lumpsum = it.lumpsum * factor, monthlySip = it.monthlySip * factor)
-            }
-        )
-        updateSwpParams(
-            _swpParams.value.let {
-                it.copy(initialCorpus = it.initialCorpus * factor, monthlyWithdrawal = it.monthlyWithdrawal * factor)
-            }
-        )
-        updateFdParams(
-            _fdParams.value.let {
-                it.copy(principal = it.principal * factor)
-            }
-        )
-        updateGoalParams(
-            _goalParams.value.let {
-                it.copy(targetGoal = it.targetGoal * factor, currentSavings = it.currentSavings * factor)
-            }
-        )
-        updateInflationParams(
-            _inflationParams.value.let {
-                it.copy(goalAmountToday = it.goalAmountToday * factor)
-            }
-        )
-        _holdings.value = _holdings.value.map {
-            it.copy(
-                currentValue = it.currentValue * factor,
-                monthlyContribution = it.monthlyContribution * factor,
-                avgBuyPrice = it.avgBuyPrice * factor,
-                currentMarketPrice = it.currentMarketPrice * factor,
-                investedCost = it.investedCost * factor
-            )
-        }
-        _liabilities.value = _liabilities.value.map {
-            it.copy(balance = it.balance * factor)
-        }
-        _debtAccounts.value = _debtAccounts.value.map {
-            it.copy(balance = it.balance * factor, minimumPayment = it.minimumPayment * factor)
-        }
-        _extraDebtPayment.value = (_extraDebtPayment.value * factor).coerceAtLeast(0.0)
-        recalculateDebtPayoff()
-        val currentTax = _taxParams.value
-        val targetRegime = if (switchingToInr) {
-            if (currentTax.regime.isIndian) currentTax.regime else TaxRegime.IN_NEW
+        val factor = if (convertNumbers) {
+            val rate = usdToInrRate ?: return
+            if (rate < 1.0 || rate > 1000.0) return
+            if (switchingToInr) rate else 1.0 / rate
         } else {
-            if (!currentTax.regime.isIndian) currentTax.regime else TaxRegime.US_SINGLE
+            1.0
         }
-        updateTaxParams(
-            currentTax.copy(
-                regime = targetRegime,
-                annualIncome = (currentTax.annualIncome * factor).coerceAtLeast(0.0),
-                retirementDeduction = (currentTax.retirementDeduction * factor).coerceAtLeast(0.0),
-                additionalInvestmentDeduction = (currentTax.additionalInvestmentDeduction * factor).coerceAtLeast(0.0),
-                realizedCapitalGains = (currentTax.realizedCapitalGains * factor).coerceAtLeast(0.0)
-            )
-        )
-        val currentRet = _retirementPlanParams.value
-        updateRetirementPlanParams(
-            currentRet.copy(
-                targetMonthlyExpensesToday = (currentRet.targetMonthlyExpensesToday * factor).coerceAtLeast(500.0),
-                currentRetirementSavings = (currentRet.currentRetirementSavings * factor).coerceAtLeast(0.0),
-                annualInflationRate = if (switchingToInr && currentRet.annualInflationRate < 0.05) 0.06
-                else if (!switchingToInr && currentRet.annualInflationRate > 0.05) 0.04
-                else currentRet.annualInflationRate
-            )
-        )
-        _recurringTransactions.value = _recurringTransactions.value.map {
-            it.copy(amount = (it.amount * factor).coerceAtLeast(0.0))
+
+        val targetCtx = context?.applicationContext ?: appContext
+        savePlannerInputsJob?.cancel()
+        savePlannerInputsJob = null
+        isHydrating = true
+        try {
+            _isIndianCurrency.value = switchingToInr
+
+            if (convertNumbers) {
+                val p = _parameters.value
+                _parameters.value = p.copy(
+                    currentSavings = (p.currentSavings * factor).coerceAtLeast(0.0),
+                    monthlySip = (p.monthlySip * factor).coerceAtLeast(0.0),
+                    monthlyExpense = (p.monthlyExpense * factor).coerceAtLeast(0.0)
+                )
+                _sipParams.value = _sipParams.value.let {
+                    it.copy(
+                        lumpsum = (it.lumpsum * factor).coerceAtLeast(0.0),
+                        monthlySip = (it.monthlySip * factor).coerceAtLeast(0.0)
+                    )
+                }
+                _swpParams.value = _swpParams.value.let {
+                    it.copy(
+                        initialCorpus = (it.initialCorpus * factor).coerceAtLeast(0.0),
+                        monthlyWithdrawal = (it.monthlyWithdrawal * factor).coerceAtLeast(0.0)
+                    )
+                }
+                _fdParams.value = _fdParams.value.let {
+                    it.copy(principal = (it.principal * factor).coerceAtLeast(0.0))
+                }
+                _goalParams.value = _goalParams.value.let {
+                    it.copy(
+                        targetGoal = (it.targetGoal * factor).coerceAtLeast(0.0),
+                        currentSavings = (it.currentSavings * factor).coerceAtLeast(0.0)
+                    )
+                }
+                _inflationParams.value = _inflationParams.value.let {
+                    it.copy(goalAmountToday = (it.goalAmountToday * factor).coerceAtLeast(0.0))
+                }
+                _holdings.value = _holdings.value.map {
+                    it.copy(
+                        currentValue = (it.currentValue * factor).coerceAtLeast(0.0),
+                        monthlyContribution = (it.monthlyContribution * factor).coerceAtLeast(0.0),
+                        avgBuyPrice = (it.avgBuyPrice * factor).coerceAtLeast(0.0),
+                        currentMarketPrice = (it.currentMarketPrice * factor).coerceAtLeast(0.0),
+                        investedCost = (it.investedCost * factor).coerceAtLeast(0.0)
+                    )
+                }
+                _liabilities.value = _liabilities.value.map {
+                    it.copy(balance = (it.balance * factor).coerceAtLeast(0.0))
+                }
+                _debtAccounts.value = _debtAccounts.value.map {
+                    it.copy(
+                        balance = (it.balance * factor).coerceAtLeast(0.0),
+                        minimumPayment = (it.minimumPayment * factor).coerceAtLeast(0.0)
+                    )
+                }
+                _extraDebtPayment.value = (_extraDebtPayment.value * factor).coerceAtLeast(0.0)
+                val currentRet = _retirementPlanParams.value
+                _retirementPlanParams.value = currentRet.copy(
+                    targetMonthlyExpensesToday = (currentRet.targetMonthlyExpensesToday * factor).coerceAtLeast(0.0),
+                    currentRetirementSavings = (currentRet.currentRetirementSavings * factor).coerceAtLeast(0.0)
+                )
+                _recurringTransactions.value = _recurringTransactions.value.map {
+                    it.copy(amount = (it.amount * factor).coerceAtLeast(0.0))
+                }
+                _budgetCategories.value = _budgetCategories.value.map {
+                    it.copy(
+                        monthlyLimit = (it.monthlyLimit * factor).coerceAtLeast(0.0),
+                        manualSpending = (it.manualSpending * factor).coerceAtLeast(0.0),
+                        savingTarget = (it.savingTarget * factor).coerceAtLeast(0.0)
+                    )
+                }
+                _customBudgetIncome.value = (_customBudgetIncome.value * factor).coerceAtLeast(0.0)
+                _smsEntries.value = _smsEntries.value.map {
+                    it.copy(
+                        amount = (it.amount * factor).coerceAtLeast(0.0),
+                        rawMessage = ""
+                    )
+                }
+                _smsLedgerSummary.value = SmsTransactionParser.summarizeLedger(_smsEntries.value)
+                peakDebtBalance = (peakDebtBalance * factor).coerceAtLeast(0.0)
+            }
+
+            val currentTax = _taxParams.value
+            val targetRegime = if (switchingToInr) {
+                if (currentTax.regime.isIndian) currentTax.regime else TaxRegime.IN_NEW
+            } else {
+                if (!currentTax.regime.isIndian) currentTax.regime else TaxRegime.US_SINGLE
+            }
+            _taxParams.value = if (convertNumbers) {
+                currentTax.copy(
+                    regime = targetRegime,
+                    annualIncome = (currentTax.annualIncome * factor).coerceAtLeast(0.0),
+                    retirementDeduction = (currentTax.retirementDeduction * factor).coerceAtLeast(0.0),
+                    additionalInvestmentDeduction = (currentTax.additionalInvestmentDeduction * factor).coerceAtLeast(0.0),
+                    realizedCapitalGains = (currentTax.realizedCapitalGains * factor).coerceAtLeast(0.0)
+                )
+            } else {
+                currentTax.copy(regime = targetRegime)
+            }
+
+            recalculateAllCalculators()
+            recalculateFire(emitUnlockEvent = false)
+            recalculateCashflow()
+            recalculateDebtPayoff()
+            recalculatePortfolio()
+            recalculateFiScore(emitUnlockEvent = false)
+
+            if (targetCtx != null) {
+                appContext = targetCtx
+                persistPlannerInputs(targetCtx)
+                persistHoldings(targetCtx)
+                persistLiabilities(targetCtx)
+                persistDebtAccounts(targetCtx)
+                persistRecurringTransactions(targetCtx)
+                persistBudgetState(targetCtx)
+                persistSmsEntries(targetCtx)
+                targetCtx.getSharedPreferences(PREFS_PORTFOLIO, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_PEAK_DEBT_BALANCE, peakDebtBalance.toString())
+                    .apply()
+            }
+        } finally {
+            isHydrating = false
         }
-        _budgetCategories.value = _budgetCategories.value.map {
-            it.copy(
-                monthlyLimit = (it.monthlyLimit * factor).coerceAtLeast(0.0),
-                manualSpending = (it.manualSpending * factor).coerceAtLeast(0.0),
-                savingTarget = (it.savingTarget * factor).coerceAtLeast(0.0)
-            )
-        }
-        _customBudgetIncome.value = (_customBudgetIncome.value * factor).coerceAtLeast(0.0)
-        _smsEntries.value = _smsEntries.value.map {
-            it.copy(amount = (it.amount * factor).coerceAtLeast(0.0))
-        }
-        _smsLedgerSummary.value = SmsTransactionParser.summarizeLedger(_smsEntries.value)
-        peakDebtBalance = (peakDebtBalance * factor).coerceAtLeast(0.0)
-        recalculateCashflow()
-        recalculatePortfolio()
-        recalculateFiScore(emitUnlockEvent = false)
     }
 
     private fun recalculateFire(emitUnlockEvent: Boolean = true) {
@@ -510,6 +557,7 @@ class FireViewModel : ViewModel() {
             returnVolatility = settings.returnVolatility.coerceIn(0.05, 0.35),
             inflationVolatility = settings.inflationVolatility.coerceIn(0.0, 0.08)
         )
+        scheduleSavePlannerInputs()
     }
 
     fun runMonteCarlo(context: Context? = null) {
@@ -539,41 +587,49 @@ class FireViewModel : ViewModel() {
         _sipParams.value = params
         _sipResult.value = InvestmentEngine.calculateSip(params)
         _stepUpComparisonResult.value = InvestmentEngine.calculateStepUpComparison(params)
+        scheduleSavePlannerInputs()
     }
 
     fun updatePpfParams(params: PpfParams) {
         _ppfParams.value = params
         _ppfResult.value = InvestmentEngine.calculatePpf(params)
+        scheduleSavePlannerInputs()
     }
 
     fun updateEpfParams(params: EpfParams) {
         _epfParams.value = params
         _epfResult.value = InvestmentEngine.calculateEpf(params)
+        scheduleSavePlannerInputs()
     }
 
     fun updateSwpParams(params: SwpParams) {
         _swpParams.value = params
         _swpResult.value = InvestmentEngine.calculateSwp(params)
+        scheduleSavePlannerInputs()
     }
 
     fun updateFdParams(params: FdParams) {
         _fdParams.value = params
         _fdResult.value = InvestmentEngine.calculateFd(params)
+        scheduleSavePlannerInputs()
     }
 
     fun updateGoalParams(params: GoalParams) {
         _goalParams.value = params
         _goalResult.value = InvestmentEngine.calculateGoal(params)
+        scheduleSavePlannerInputs()
     }
 
     fun updateInflationParams(params: InflationImpactParams) {
         _inflationParams.value = params
         _inflationResult.value = InvestmentEngine.calculateInflationImpact(params)
+        scheduleSavePlannerInputs()
     }
 
     fun updateTaxParams(params: TaxParams) {
         _taxParams.value = params
         _taxResult.value = TaxEngine.calculateTax(params)
+        scheduleSavePlannerInputs()
     }
 
     fun selectTaxRegime(regime: TaxRegime) {
@@ -624,6 +680,7 @@ class FireViewModel : ViewModel() {
         )
         _retirementPlanParams.value = normalized
         _retirementPlanResult.value = RetirementEngine.calculateRetirementPlan(normalized)
+        scheduleSavePlannerInputs()
     }
 
     fun syncRetirementPlanToFire() {
@@ -635,7 +692,7 @@ class FireViewModel : ViewModel() {
                 currentAge = res.currentAge,
                 targetAge = res.retirementAge,
                 currentSavings = rp.currentRetirementSavings,
-                monthlyExpense = rp.targetMonthlyExpensesToday.coerceAtLeast(500.0),
+                monthlyExpense = rp.targetMonthlyExpensesToday.coerceAtLeast(0.0),
                 inflationRate = rp.annualInflationRate,
                 expectedReturn = rp.preRetirementReturn.coerceIn(0.01, 0.25),
                 monthlySip = res.requiredMonthlySip.coerceAtLeast(0.0)
@@ -645,110 +702,172 @@ class FireViewModel : ViewModel() {
 
     // Portfolio & Net Worth actions
     fun initPortfolioAndProfiles(context: Context) {
-        refreshSavedProfiles(context)
-        val prefs = context.getSharedPreferences(PREFS_PORTFOLIO, Context.MODE_PRIVATE)
-        val json = prefs.getString(KEY_HOLDINGS, null)
-        if (json != null) {
-            try {
-                val parsed = holdingListAdapter.fromJson(json)
-                if (!parsed.isNullOrEmpty()) {
-                    _holdings.value = parsed
-                }
-            } catch (_: Exception) {
-            }
-        }
-        val liabilitiesJson = prefs.getString(KEY_LIABILITIES, null)
-        if (liabilitiesJson != null) {
-            try {
-                val parsedLiabilities = liabilityListAdapter.fromJson(liabilitiesJson)
-                if (parsedLiabilities != null) {
-                    _liabilities.value = parsedLiabilities
-                }
-            } catch (_: Exception) {
-            }
-        }
-        val debtsJson = prefs.getString(KEY_DEBTS, null)
-        if (debtsJson != null) {
-            try {
-                val parsedDebts = debtListAdapter.fromJson(debtsJson)
-                if (parsedDebts != null) {
-                    _debtAccounts.value = parsedDebts
-                }
-            } catch (_: Exception) {
-            }
-        }
-        val recurringJson = prefs.getString(KEY_RECURRING, null)
-        if (recurringJson != null) {
-            try {
-                val parsedRecurring = recurringListAdapter.fromJson(recurringJson)
-                if (parsedRecurring != null) {
-                    _recurringTransactions.value = parsedRecurring
-                }
-            } catch (_: Exception) {
-            }
-        }
-        val logsJson = prefs.getString(KEY_CASHFLOW_LOGS, null)
-        if (logsJson != null) {
-            try {
-                val parsedLogs = logListAdapter.fromJson(logsJson)
-                if (parsedLogs != null) {
-                    _cashflowLogs.value = parsedLogs
-                }
-            } catch (_: Exception) {
-            }
-        }
-        val budgetJson = prefs.getString(KEY_BUDGET_CATEGORIES, null)
-        if (budgetJson != null) {
-            try {
-                val parsedBudget = budgetListAdapter.fromJson(budgetJson)
-                if (parsedBudget != null) {
-                    _budgetCategories.value = parsedBudget
-                }
-            } catch (_: Exception) {
-            }
-        }
-        val smsJson = prefs.getString(KEY_SMS_ENTRIES, null)
-        if (smsJson != null) {
-            try {
-                val parsedSms = smsEntryListAdapter.fromJson(smsJson)
-                if (parsedSms != null) {
-                    _smsEntries.value = parsedSms
-                    _smsLedgerSummary.value = SmsTransactionParser.summarizeLedger(parsedSms)
-                }
-            } catch (_: Exception) {
-            }
-        }
-        if (prefs.contains(KEY_BUDGET_USE_RECURRING_INCOME)) {
-            _useRecurringBudgetIncome.value = prefs.getBoolean(KEY_BUDGET_USE_RECURRING_INCOME, true)
-        }
-        if (prefs.contains(KEY_BUDGET_CUSTOM_INCOME)) {
-            _customBudgetIncome.value = prefs.getFloat(KEY_BUDGET_CUSTOM_INCOME, 7_500f).toDouble()
-        }
-        if (prefs.contains(KEY_PEAK_DEBT_BALANCE)) {
-            peakDebtBalance = prefs.getFloat(KEY_PEAK_DEBT_BALANCE, peakDebtBalance.toFloat()).toDouble()
-        } else {
-            val loadedDebt = maxOf(
-                _debtAccounts.value.sumOf { it.balance },
-                _liabilities.value.sumOf { it.balance }
-            )
-            peakDebtBalance = maxOf(peakDebtBalance, loadedDebt)
-        }
-        val savedTipIds = prefs.getString(KEY_BOOKMARKED_TIPS, null)
-            ?.split(",")
-            ?.mapNotNull { it.trim().toIntOrNull() }
-            ?.toSet()
-            ?: emptySet()
-        _bookmarkedTipIds.value = savedTipIds
+        val applicationContext = context.applicationContext
+        appContext = applicationContext
+        savePlannerInputsJob?.cancel()
+        refreshSavedProfiles(applicationContext)
+        val prefs = applicationContext.getSharedPreferences(PREFS_PORTFOLIO, Context.MODE_PRIVATE)
+
         isHydrating = true
         try {
+            // 1. Load PlannerInputs FIRST before holdings/debts/budget so currency & parameters apply everywhere
+            val plannerJson = prefs.getString(KEY_PLANNER_INPUTS, null)
+            if (plannerJson != null) {
+                try {
+                    val parsedInputs = plannerInputsAdapter.fromJson(plannerJson)
+                    if (parsedInputs != null) {
+                        val effectiveIndian = parsedInputs.isIndianCurrency ?: _isIndianCurrency.value
+                        _isIndianCurrency.value = effectiveIndian
+                        val fireParams = (parsedInputs.fireParameters ?: defaultFireParameters(effectiveIndian)).let {
+                            it.copy(targetAge = it.targetAge.coerceAtLeast(it.currentAge + 1))
+                        }
+                        _parameters.value = fireParams
+                        _monteCarloSettings.value = parsedInputs.monteCarloSettings ?: MonteCarloSettings()
+                        _sipParams.value = parsedInputs.sipParams ?: defaultSipParams(effectiveIndian)
+                        _ppfParams.value = parsedInputs.ppfParams ?: PpfParams()
+                        _epfParams.value = parsedInputs.epfParams ?: EpfParams()
+                        _swpParams.value = parsedInputs.swpParams ?: defaultSwpParams(effectiveIndian)
+                        _fdParams.value = parsedInputs.fdParams ?: defaultFdParams(effectiveIndian)
+                        _goalParams.value = parsedInputs.goalParams ?: defaultGoalParams(effectiveIndian)
+                        _inflationParams.value = parsedInputs.inflationParams ?: defaultInflationParams(effectiveIndian)
+                        _taxParams.value = parsedInputs.taxParams ?: defaultTaxParams(effectiveIndian)
+                        _retirementPlanParams.value = parsedInputs.retirementPlanParams ?: defaultRetirementParams(effectiveIndian)
+                        _extraDebtPayment.value = (parsedInputs.extraDebtPayment ?: if (effectiveIndian) 8_750.0 else 350.0).coerceAtLeast(0.0)
+                        _debtStrategy.value = parsedInputs.debtStrategy ?: DebtPayoffStrategy.AVALANCHE
+                        _portfolioProjectionYears.value = (parsedInputs.portfolioProjectionYears ?: 10).coerceIn(1, 40)
+                    }
+                } catch (_: Exception) {
+                }
+            }
+
+            val effectiveIndian = _isIndianCurrency.value
+
+            val json = prefs.getString(KEY_HOLDINGS, null)
+            if (json != null) {
+                try {
+                    val parsed = holdingListAdapter.fromJson(json)
+                    if (!parsed.isNullOrEmpty()) {
+                        _holdings.value = parsed
+                    }
+                } catch (_: Exception) {
+                }
+            } else if (plannerJson != null) {
+                _holdings.value = defaultHoldings(effectiveIndian)
+            }
+
+            val liabilitiesJson = prefs.getString(KEY_LIABILITIES, null)
+            if (liabilitiesJson != null) {
+                try {
+                    val parsedLiabilities = liabilityListAdapter.fromJson(liabilitiesJson)
+                    if (parsedLiabilities != null) {
+                        _liabilities.value = parsedLiabilities
+                    }
+                } catch (_: Exception) {
+                }
+            }
+
+            val debtsJson = prefs.getString(KEY_DEBTS, null)
+            if (debtsJson != null) {
+                try {
+                    val parsedDebts = debtListAdapter.fromJson(debtsJson)
+                    if (parsedDebts != null) {
+                        _debtAccounts.value = parsedDebts
+                    }
+                } catch (_: Exception) {
+                }
+            } else if (plannerJson != null) {
+                _debtAccounts.value = defaultDebtAccounts(effectiveIndian)
+            }
+
+            val recurringJson = prefs.getString(KEY_RECURRING, null)
+            if (recurringJson != null) {
+                try {
+                    val parsedRecurring = recurringListAdapter.fromJson(recurringJson)
+                    if (parsedRecurring != null) {
+                        _recurringTransactions.value = parsedRecurring
+                    }
+                } catch (_: Exception) {
+                }
+            } else if (plannerJson != null) {
+                _recurringTransactions.value = defaultRecurringTransactions(effectiveIndian)
+            }
+
+            val logsJson = prefs.getString(KEY_CASHFLOW_LOGS, null)
+            if (logsJson != null) {
+                try {
+                    val parsedLogs = logListAdapter.fromJson(logsJson)
+                    if (parsedLogs != null) {
+                        _cashflowLogs.value = parsedLogs
+                    }
+                } catch (_: Exception) {
+                }
+            }
+
+            val budgetJson = prefs.getString(KEY_BUDGET_CATEGORIES, null)
+            if (budgetJson != null) {
+                try {
+                    val parsedBudget = budgetListAdapter.fromJson(budgetJson)
+                    if (parsedBudget != null) {
+                        _budgetCategories.value = parsedBudget
+                    }
+                } catch (_: Exception) {
+                }
+            } else if (plannerJson != null) {
+                _budgetCategories.value = defaultBudgetCategories(effectiveIndian)
+            }
+
+            val smsJson = prefs.getString(KEY_SMS_ENTRIES, null)
+            if (smsJson != null) {
+                try {
+                    val parsedSms = smsEntryListAdapter.fromJson(smsJson)
+                    if (parsedSms != null) {
+                        val hadRawMessage = parsedSms.any { it.rawMessage.isNotEmpty() }
+                        val cleanedSms = parsedSms.map { entry ->
+                            if (entry.rawMessage.isEmpty()) entry else entry.copy(rawMessage = "")
+                        }
+                        _smsEntries.value = cleanedSms
+                        _smsLedgerSummary.value = SmsTransactionParser.summarizeLedger(cleanedSms)
+                        if (hadRawMessage) {
+                            prefs.edit().putString(KEY_SMS_ENTRIES, smsEntryListAdapter.toJson(cleanedSms)).apply()
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+            }
+
+            if (prefs.contains(KEY_BUDGET_USE_RECURRING_INCOME)) {
+                _useRecurringBudgetIncome.value = prefs.getBoolean(KEY_BUDGET_USE_RECURRING_INCOME, true)
+            }
+            val defaultIncome = if (effectiveIndian) 187_500.0 else 7_500.0
+            _customBudgetIncome.value = readDoublePref(prefs, KEY_BUDGET_CUSTOM_INCOME, defaultIncome).coerceAtLeast(0.0)
+
+            val loadedDebtFloor = maxOf(
+                _debtAccounts.value.sumOf { it.balance.coerceAtLeast(0.0) },
+                _liabilities.value.sumOf { it.balance.coerceAtLeast(0.0) }
+            )
+            peakDebtBalance = if (prefs.contains(KEY_PEAK_DEBT_BALANCE)) {
+                maxOf(readDoublePref(prefs, KEY_PEAK_DEBT_BALANCE, loadedDebtFloor), loadedDebtFloor)
+            } else {
+                loadedDebtFloor
+            }
+
+            val savedTipIds = prefs.getString(KEY_BOOKMARKED_TIPS, null)
+                ?.split(",")
+                ?.mapNotNull { it.trim().toIntOrNull() }
+                ?.toSet()
+                ?: emptySet()
+            _bookmarkedTipIds.value = savedTipIds
+
             _showFirstLaunchDisclaimer.value = !prefs.getBoolean(KEY_DISCLAIMER_ACCEPTED, false)
             hasPromptedFirstMilestoneReview = prefs.getBoolean(KEY_IN_APP_REVIEW_PROMPTED, false)
             val cachedPro = prefs.getBoolean(KEY_PRO_UNLOCKED, false)
             if (cachedPro) {
                 _proState.value = _proState.value.copy(isProUnlocked = true)
             }
-            initBilling(context)
-            processDueRecurringTransactions(context = context, requireAutoExecuteFlag = true)
+            initBilling(applicationContext)
+            processDueRecurringTransactions(context = applicationContext, requireAutoExecuteFlag = true)
+            recalculateAllCalculators()
+            recalculateFire(emitUnlockEvent = false)
             recalculateCashflow()
             recalculateDebtPayoff()
             recalculatePortfolio()
@@ -860,6 +979,11 @@ class FireViewModel : ViewModel() {
 
     override fun onCleared() {
         super.onCleared()
+        if (savePlannerInputsJob?.isActive == true) {
+            savePlannerInputsJob?.cancel()
+            appContext?.let { persistPlannerInputs(it) }
+        }
+        savePlannerInputsJob = null
         billingManager?.destroy()
         billingManager = null
     }
@@ -1019,7 +1143,10 @@ class FireViewModel : ViewModel() {
         val livingSpend = summary.categories
             .filterNot { it.entry.name.equals("Investment SIP", ignoreCase = true) }
             .sumOf { it.effectiveSpent }
-            .coerceAtLeast(500.0)
+            .coerceAtLeast(0.0)
+        if (livingSpend <= 0.0) {
+            return 0.0
+        }
         updateParameters(_parameters.value.copy(monthlyExpense = livingSpend))
         return livingSpend
     }
@@ -1094,7 +1221,7 @@ class FireViewModel : ViewModel() {
             newEntries.add(
                 SmsTransactionEntry(
                     id = UUID.randomUUID().toString(),
-                    rawMessage = draft.rawMessage,
+                    rawMessage = "",
                     fingerprint = draft.fingerprint,
                     type = draft.type,
                     amount = draft.amount,
@@ -1196,12 +1323,82 @@ class FireViewModel : ViewModel() {
         }
     }
 
+    private fun currentPlannerInputs(): PlannerInputs = PlannerInputs(
+        isIndianCurrency = _isIndianCurrency.value,
+        fireParameters = _parameters.value,
+        monteCarloSettings = _monteCarloSettings.value,
+        sipParams = _sipParams.value,
+        ppfParams = _ppfParams.value,
+        epfParams = _epfParams.value,
+        swpParams = _swpParams.value,
+        fdParams = _fdParams.value,
+        goalParams = _goalParams.value,
+        inflationParams = _inflationParams.value,
+        taxParams = _taxParams.value,
+        retirementPlanParams = _retirementPlanParams.value,
+        extraDebtPayment = _extraDebtPayment.value,
+        debtStrategy = _debtStrategy.value,
+        portfolioProjectionYears = _portfolioProjectionYears.value
+    )
+
+    private fun scheduleSavePlannerInputs() {
+        if (isHydrating) return
+        val ctx = appContext ?: return
+        savePlannerInputsJob?.cancel()
+        savePlannerInputsJob = viewModelScope.launch {
+            delay(400L)
+            persistPlannerInputs(ctx)
+        }
+    }
+
+    fun savePlannerInputsNow(context: Context? = null) {
+        val targetCtx = context?.applicationContext ?: appContext ?: return
+        appContext = targetCtx
+        savePlannerInputsJob?.cancel()
+        savePlannerInputsJob = null
+        persistPlannerInputs(targetCtx)
+    }
+
+    private fun persistPlannerInputs(context: Context) {
+        val ctx = context.applicationContext
+        appContext = ctx
+        val prefs = ctx.getSharedPreferences(PREFS_PORTFOLIO, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_PLANNER_INPUTS, plannerInputsAdapter.toJson(currentPlannerInputs())).apply()
+    }
+
+    private fun readDoublePref(prefs: SharedPreferences, key: String, defaultValue: Double): Double {
+        if (!prefs.contains(key)) return defaultValue
+        return try {
+            prefs.getString(key, null)?.toDoubleOrNull() ?: defaultValue
+        } catch (_: ClassCastException) {
+            try {
+                prefs.getFloat(key, defaultValue.toFloat()).toDouble()
+            } catch (_: Exception) {
+                defaultValue
+            }
+        }
+    }
+
+    private fun recalculateAllCalculators() {
+        _sipResult.value = InvestmentEngine.calculateSip(_sipParams.value)
+        _stepUpComparisonResult.value = InvestmentEngine.calculateStepUpComparison(_sipParams.value)
+        _ppfResult.value = InvestmentEngine.calculatePpf(_ppfParams.value)
+        _epfResult.value = InvestmentEngine.calculateEpf(_epfParams.value)
+        _swpResult.value = InvestmentEngine.calculateSwp(_swpParams.value)
+        _fdResult.value = InvestmentEngine.calculateFd(_fdParams.value)
+        _goalResult.value = InvestmentEngine.calculateGoal(_goalParams.value)
+        _inflationResult.value = InvestmentEngine.calculateInflationImpact(_inflationParams.value)
+        _taxResult.value = TaxEngine.calculateTax(_taxParams.value)
+        _retirementPlanResult.value = RetirementEngine.calculateRetirementPlan(_retirementPlanParams.value)
+    }
+
     private fun persistBudgetState(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS_PORTFOLIO, Context.MODE_PRIVATE)
+        val ctx = context.applicationContext
+        val prefs = ctx.getSharedPreferences(PREFS_PORTFOLIO, Context.MODE_PRIVATE)
         prefs.edit()
             .putString(KEY_BUDGET_CATEGORIES, budgetListAdapter.toJson(_budgetCategories.value))
             .putBoolean(KEY_BUDGET_USE_RECURRING_INCOME, _useRecurringBudgetIncome.value)
-            .putFloat(KEY_BUDGET_CUSTOM_INCOME, _customBudgetIncome.value.toFloat())
+            .putString(KEY_BUDGET_CUSTOM_INCOME, _customBudgetIncome.value.toString())
             .apply()
     }
 
@@ -1264,11 +1461,13 @@ class FireViewModel : ViewModel() {
     fun updateExtraDebtPayment(extra: Double) {
         _extraDebtPayment.value = extra.coerceAtLeast(0.0)
         recalculateDebtPayoff()
+        scheduleSavePlannerInputs()
     }
 
     fun selectDebtStrategy(strategy: DebtPayoffStrategy) {
         _debtStrategy.value = strategy
         recalculateDebtPayoff()
+        scheduleSavePlannerInputs()
     }
 
     private fun recalculateDebtPayoff() {
@@ -1281,13 +1480,14 @@ class FireViewModel : ViewModel() {
     }
 
     private fun persistDebtAccounts(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS_PORTFOLIO, Context.MODE_PRIVATE)
+        val ctx = context.applicationContext
+        val prefs = ctx.getSharedPreferences(PREFS_PORTFOLIO, Context.MODE_PRIVATE)
         val json = debtListAdapter.toJson(_debtAccounts.value)
         val currentDebt = maxOf(_debtAccounts.value.sumOf { it.balance }, _liabilities.value.sumOf { it.balance })
         if (currentDebt > peakDebtBalance) peakDebtBalance = currentDebt
         prefs.edit()
             .putString(KEY_DEBTS, json)
-            .putFloat(KEY_PEAK_DEBT_BALANCE, peakDebtBalance.toFloat())
+            .putString(KEY_PEAK_DEBT_BALANCE, peakDebtBalance.toString())
             .apply()
     }
 
@@ -1364,6 +1564,7 @@ class FireViewModel : ViewModel() {
     fun updatePortfolioProjectionYears(years: Int) {
         _portfolioProjectionYears.value = years.coerceIn(1, 40)
         recalculatePortfolio()
+        scheduleSavePlannerInputs()
     }
 
     fun syncPortfolioToFire() {
@@ -1438,9 +1639,15 @@ class FireViewModel : ViewModel() {
     }
 
     private fun persistLiabilities(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS_PORTFOLIO, Context.MODE_PRIVATE)
+        val ctx = context.applicationContext
+        val prefs = ctx.getSharedPreferences(PREFS_PORTFOLIO, Context.MODE_PRIVATE)
         val json = liabilityListAdapter.toJson(_liabilities.value)
-        prefs.edit().putString(KEY_LIABILITIES, json).apply()
+        val currentDebt = maxOf(_debtAccounts.value.sumOf { it.balance }, _liabilities.value.sumOf { it.balance })
+        if (currentDebt > peakDebtBalance) peakDebtBalance = currentDebt
+        prefs.edit()
+            .putString(KEY_LIABILITIES, json)
+            .putString(KEY_PEAK_DEBT_BALANCE, peakDebtBalance.toString())
+            .apply()
     }
 
     // Currency formatting
@@ -1543,11 +1750,12 @@ class FireViewModel : ViewModel() {
                 null
             } ?: return@mapNotNull null
             val fireRes = FireEngine.calculateFire(params)
+            val earliestAge = FireEngine.earliestFireAge(params)
             val cfg = _monteCarloSettings.value
             val mcRes = FireEngine.runMonteCarloSimulation(
                 params = params,
                 startBalance = fireRes.netAccumulated,
-                iterations = 400,
+                iterations = cfg.iterations,
                 returnVolatility = cfg.returnVolatility,
                 inflationVolatility = cfg.inflationVolatility,
                 random = Random(name.hashCode())
@@ -1558,7 +1766,7 @@ class FireViewModel : ViewModel() {
                 params = params,
                 targetFireNumber = fireRes.targetFireNumber,
                 netProjected = fireRes.netAccumulated,
-                fireAge = params.targetAge,
+                fireAge = earliestAge,
                 savingsRatePercent = savingsRate,
                 monteCarloSuccessPercent = mcRes.longevityProbability
             )
@@ -1567,7 +1775,8 @@ class FireViewModel : ViewModel() {
 
     // Pro Full JSON Backup & Restore (Offline via SAF)
     fun exportFullBackupJson(context: Context): String {
-        val prefs = context.getSharedPreferences(PREFS_PROFILES, Context.MODE_PRIVATE)
+        val appCtx = context.applicationContext
+        val prefs = appCtx.getSharedPreferences(PREFS_PROFILES, Context.MODE_PRIVATE)
         val adapter = moshi.adapter(FireParameters::class.java)
         val profilesMap = linkedMapOf<String, FireParameters>()
         prefs.all.keys.sorted().forEach { name ->
@@ -1580,9 +1789,12 @@ class FireViewModel : ViewModel() {
             }
         }
         val backup = AegisFullBackup(
+            schemaVersion = 2,
             isIndianCurrency = _isIndianCurrency.value,
             fireParameters = _parameters.value,
             monteCarloSettings = _monteCarloSettings.value,
+            plannerInputs = currentPlannerInputs(),
+            peakDebtBalance = peakDebtBalance,
             holdings = _holdings.value,
             liabilities = _liabilities.value,
             debtAccounts = _debtAccounts.value,
@@ -1591,7 +1803,7 @@ class FireViewModel : ViewModel() {
             budgetCategories = _budgetCategories.value,
             useRecurringBudgetIncome = _useRecurringBudgetIncome.value,
             customBudgetIncome = _customBudgetIncome.value,
-            smsEntries = _smsEntries.value,
+            smsEntries = _smsEntries.value.map { it.copy(rawMessage = "") },
             bookmarkedTipIds = _bookmarkedTipIds.value.sorted(),
             savedProfiles = profilesMap
         )
@@ -1599,11 +1811,33 @@ class FireViewModel : ViewModel() {
     }
 
     fun restoreFromBackup(context: Context, backup: AegisFullBackup) {
+        val appCtx = context.applicationContext
+        appContext = appCtx
+        savePlannerInputsJob?.cancel()
+        savePlannerInputsJob = null
         isHydrating = true
         try {
-            _isIndianCurrency.value = backup.isIndianCurrency
-            _monteCarloSettings.value = backup.monteCarloSettings
-            updateParameters(backup.fireParameters)
+            val inputs = backup.plannerInputs
+            val isIndian = inputs?.isIndianCurrency ?: backup.isIndianCurrency
+            _isIndianCurrency.value = isIndian
+            val restoredFireParams = (inputs?.fireParameters ?: backup.fireParameters).let {
+                it.copy(targetAge = it.targetAge.coerceAtLeast(it.currentAge + 1))
+            }
+            _parameters.value = restoredFireParams
+            _monteCarloSettings.value = inputs?.monteCarloSettings ?: backup.monteCarloSettings
+            _sipParams.value = inputs?.sipParams ?: defaultSipParams(isIndian)
+            _ppfParams.value = inputs?.ppfParams ?: PpfParams()
+            _epfParams.value = inputs?.epfParams ?: EpfParams()
+            _swpParams.value = inputs?.swpParams ?: defaultSwpParams(isIndian)
+            _fdParams.value = inputs?.fdParams ?: defaultFdParams(isIndian)
+            _goalParams.value = inputs?.goalParams ?: defaultGoalParams(isIndian)
+            _inflationParams.value = inputs?.inflationParams ?: defaultInflationParams(isIndian)
+            _taxParams.value = inputs?.taxParams ?: defaultTaxParams(isIndian)
+            _retirementPlanParams.value = inputs?.retirementPlanParams ?: defaultRetirementParams(isIndian)
+            _extraDebtPayment.value = (inputs?.extraDebtPayment ?: if (isIndian) 8_750.0 else 350.0).coerceAtLeast(0.0)
+            _debtStrategy.value = inputs?.debtStrategy ?: DebtPayoffStrategy.AVALANCHE
+            _portfolioProjectionYears.value = (inputs?.portfolioProjectionYears ?: 10).coerceIn(1, 40)
+
             _holdings.value = backup.holdings
             _liabilities.value = backup.liabilities
             _debtAccounts.value = backup.debtAccounts
@@ -1611,33 +1845,44 @@ class FireViewModel : ViewModel() {
             _cashflowLogs.value = backup.cashflowLogs
             _budgetCategories.value = backup.budgetCategories
             _useRecurringBudgetIncome.value = backup.useRecurringBudgetIncome
-            _customBudgetIncome.value = backup.customBudgetIncome
-            _smsEntries.value = backup.smsEntries
-            _smsLedgerSummary.value = SmsTransactionParser.summarizeLedger(backup.smsEntries)
+            _customBudgetIncome.value = backup.customBudgetIncome.coerceAtLeast(0.0)
+            val cleanedSms = backup.smsEntries.map { it.copy(rawMessage = "") }
+            _smsEntries.value = cleanedSms
+            _smsLedgerSummary.value = SmsTransactionParser.summarizeLedger(cleanedSms)
             _bookmarkedTipIds.value = backup.bookmarkedTipIds.toSet()
 
-            persistHoldings(context)
-            persistLiabilities(context)
-            persistDebtAccounts(context)
-            persistRecurringTransactions(context)
-            persistCashflowLogs(context)
-            persistBudgetState(context)
-            persistSmsEntries(context)
+            val restoredDebtFloor = maxOf(
+                backup.debtAccounts.sumOf { it.balance.coerceAtLeast(0.0) },
+                backup.liabilities.sumOf { it.balance.coerceAtLeast(0.0) }
+            )
+            peakDebtBalance = maxOf(backup.peakDebtBalance ?: 0.0, restoredDebtFloor)
 
-            val portfolioPrefs = context.getSharedPreferences(PREFS_PORTFOLIO, Context.MODE_PRIVATE)
+            persistPlannerInputs(appCtx)
+            persistHoldings(appCtx)
+            persistLiabilities(appCtx)
+            persistDebtAccounts(appCtx)
+            persistRecurringTransactions(appCtx)
+            persistCashflowLogs(appCtx)
+            persistBudgetState(appCtx)
+            persistSmsEntries(appCtx)
+
+            val portfolioPrefs = appCtx.getSharedPreferences(PREFS_PORTFOLIO, Context.MODE_PRIVATE)
             portfolioPrefs.edit()
+                .putString(KEY_PEAK_DEBT_BALANCE, peakDebtBalance.toString())
                 .putString(KEY_BOOKMARKED_TIPS, backup.bookmarkedTipIds.joinToString(","))
                 .apply()
 
-            val profilePrefs = context.getSharedPreferences(PREFS_PROFILES, Context.MODE_PRIVATE)
+            val profilePrefs = appCtx.getSharedPreferences(PREFS_PROFILES, Context.MODE_PRIVATE)
             val paramAdapter = moshi.adapter(FireParameters::class.java)
             val profileEditor = profilePrefs.edit().clear()
             backup.savedProfiles.forEach { (name, fireParams) ->
                 profileEditor.putString(name, paramAdapter.toJson(fireParams))
             }
             profileEditor.apply()
-            refreshSavedProfiles(context)
+            refreshSavedProfiles(appCtx)
 
+            recalculateAllCalculators()
+            recalculateFire(emitUnlockEvent = false)
             recalculateCashflow()
             recalculateDebtPayoff()
             recalculatePortfolio()
@@ -1963,6 +2208,7 @@ class FireViewModel : ViewModel() {
         private const val KEY_IN_APP_REVIEW_PROMPTED = "in_app_review_first_milestone_prompted"
         private const val KEY_PRO_UNLOCKED = "aegis_pro_unlocked"
         private const val KEY_SMS_ENTRIES = "sms_transaction_entries_json"
+        private const val KEY_PLANNER_INPUTS = "planner_inputs_json"
         private const val KEY_DISCLAIMER_ACCEPTED = "aegis_financial_disclaimer_accepted"
         private const val KEY_MC_RUN_COUNT = "monte_carlo_run_count"
         private const val KEY_PDF_EXPORT_COUNT = "pdf_export_count"

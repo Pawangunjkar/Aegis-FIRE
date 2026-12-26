@@ -99,7 +99,14 @@ fun BudgetPlannerSection(
     var showSmsImportDialog by remember { mutableStateOf(false) }
     var prefillSmsText by remember { mutableStateOf("") }
     var showAllSmsEntries by remember { mutableStateOf(false) }
-    var customIncomeText by remember(customIncome) { mutableStateOf(customIncome.roundToInt().toString()) }
+    var customIncomeText by remember(customIncome) {
+        val formatted = if (customIncome % 1.0 == 0.0) {
+            customIncome.toLong().toString()
+        } else {
+            String.format(Locale.US, "%.2f", customIncome).trimEnd('0').trimEnd('.')
+        }
+        mutableStateOf(formatted)
+    }
 
     LaunchedEffect(incomingSharedSmsText) {
         val shared = incomingSharedSmsText
@@ -273,7 +280,11 @@ fun BudgetPlannerSection(
                 OutlinedButton(
                     onClick = {
                         val synced = viewModel.syncBudgetExpensesToFire()
-                        onFeedback("Synced living expenses (${viewModel.formatShortCurrency(synced)}/mo) to FIRE Planner")
+                        if (synced <= 0.0) {
+                            onFeedback("Add some spending first")
+                        } else {
+                            onFeedback("Synced living expenses (${viewModel.formatShortCurrency(synced)}/mo) to FIRE Planner")
+                        }
                     },
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.5f)),

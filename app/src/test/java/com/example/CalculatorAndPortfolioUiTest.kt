@@ -3,6 +3,8 @@ package com.example
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -11,9 +13,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import com.example.models.DebtPayoffStrategy
+import com.example.models.FireParameters
+import com.example.models.SavedScenarioComparisonItem
 import com.example.models.TaxRegime
 import com.example.providers.FireViewModel
+import com.example.ui.HomeScreen
 import com.example.ui.components.ProUpgradeDialog
+import com.example.ui.components.ScenarioComparisonDialog
 import com.example.ui.screens.CalculatorsTab
 import com.example.ui.screens.FirePlannerTab
 import com.example.ui.screens.PortfolioTab
@@ -21,6 +27,8 @@ import com.example.ui.screens.PrivacyPolicyScreen
 import com.example.ui.screens.RoadmapTab
 import com.example.ui.theme.AegisFireTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -516,7 +524,7 @@ class CalculatorAndPortfolioUiTest {
         composeTestRule.onNodeWithTag("tax_year_rules_badge").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("tax_regime_in_new").performScrollTo().performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("Rules: FY 2025-26").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Rules: Tax Year 2026-27").assertIsDisplayed()
         composeTestRule.onNodeWithTag("old_vs_new_comparison_card").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("tax_disclaimer_footer").performScrollTo().assertIsDisplayed()
     }
@@ -541,5 +549,149 @@ class CalculatorAndPortfolioUiTest {
         composeTestRule.waitForIdle()
         assertEquals(true, dismissed)
         composeTestRule.onNodeWithTag("fire_disclaimer_footer").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `change currency dialog supports keep numbers and validated conversion rate`() {
+        val vm = FireViewModel()
+        val initialIndian = vm.isIndianCurrency.value
+        val initialSavings = vm.parameters.value.currentSavings
+
+        composeTestRule.setContent {
+            AegisFireTheme {
+                HomeScreen(viewModel = vm)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Clicking currency toggle opens Change currency dialog
+        composeTestRule.onNodeWithTag("currency_toggle_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Change currency").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Keep my numbers, change only the currency sign").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Convert my numbers").assertIsDisplayed()
+
+        // Default selection is "Keep my numbers, change only the currency sign"
+        composeTestRule.onNodeWithTag("currency_confirm_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(!initialIndian, vm.isIndianCurrency.value)
+        assertEquals(initialSavings, vm.parameters.value.currentSavings, 0.01)
+
+        // Open again, pick Convert my numbers with invalid rate -> Apply disabled until valid 1..1000
+        composeTestRule.onNodeWithTag("currency_toggle_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("currency_option_convert").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("currency_confirm_button").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("currency_exchange_rate_input").performTextReplacement("85.5")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("currency_confirm_button").assertIsEnabled().performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(initialIndian, vm.isIndianCurrency.value)
+        val expectedConverted = if (initialIndian) initialSavings * 85.5 else initialSavings / 85.5
+        assertEquals(expectedConverted, vm.parameters.value.currentSavings, 0.01)
+    }
+
+    @Test
+    fun `fire planner shows Earliest FIRE age or Not before 100 and comparison dialog handles null age`() {
+        val vm = FireViewModel()
+        vm.updateParameters(
+            FireParameters(
+                currentAge = 30,
+                targetAge = 50,
+                currentSavings = 100_000.0,
+                monthlySip = 2_000.0,
+                stepUpRate = 0.05,
+                expectedReturn = 0.08,
+                inflationRate = 0.03,
+                taxRate = 0.15,
+                monthlyExpense = 4_000.0,
+                safeWithdrawalRate = 0.04
+            )
+        )
+        composeTestRule.setContent {
+            AegisFireTheme {
+                FirePlannerTab(
+                    viewModel = vm,
+                    isAdLoading = false,
+                    onRunMonteCarlo = {},
+                    onExportPdf = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Earliest FIRE age:", substring = true).assertIsDisplayed()
+
+        // Unreachable scenario -> Not before 100
+        vm.updateParameters(
+            FireParameters(
+                currentAge = 95,
+                targetAge = 98,
+                currentSavings = 100.0,
+                monthlySip = 0.0,
+                stepUpRate = 0.0,
+                expectedReturn = 0.02,
+                inflationRate = 0.06,
+                taxRate = 0.15,
+                monthlyExpense = 10_000.0,
+                safeWithdrawalRate = 0.04
+            )
+        )
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Not before 100").assertIsDisplayed()
+    }
+
+    @Test
+    fun `scenario comparison dialog renders reachable fire age and Not before 100 for null`() {
+        val items = listOf(
+            SavedScenarioComparisonItem(
+                name = "Fast Track",
+                params = FireParameters(),
+                targetFireNumber = 1_500_000.0,
+                netProjected = 2_000_000.0,
+                fireAge = 46,
+                savingsRatePercent = 40.0,
+                monteCarloSuccessPercent = 92.5
+            ),
+            SavedScenarioComparisonItem(
+                name = "Unreachable",
+                params = FireParameters(),
+                targetFireNumber = 5_000_000.0,
+                netProjected = 100_000.0,
+                fireAge = null,
+                savingsRatePercent = 5.0,
+                monteCarloSuccessPercent = 12.0
+            )
+        )
+        composeTestRule.setContent {
+            AegisFireTheme {
+                ScenarioComparisonDialog(
+                    items = items,
+                    isLoading = false,
+                    formatShort = { "$${it.toInt()}" },
+                    onDismiss = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("46 yrs").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Not before 100").assertIsDisplayed()
+    }
+
+    @Test
+    fun `privacy policy discloses discarding SMS body and optional Google account encrypted backup`() {
+        composeTestRule.setContent {
+            AegisFireTheme {
+                PrivacyPolicyScreen(onBack = {})
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("does not keep the SMS message text after import", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("encrypted copy of your app data in your own Google account", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 }

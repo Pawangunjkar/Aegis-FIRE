@@ -192,7 +192,7 @@ fun PrivacyPolicyScreen(
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "All your financial data, inputs, portfolios, debts, budgets, and calculations stay strictly on your device and are never sent to the developer.",
+                            text = "Your financial data, inputs, portfolios, debts, budgets, and calculations are stored in private app storage on your device and are never sent to the developer. See below for how imported SMS alerts, optional Android system backup, Google AdMob ads, and Google Play purchases are handled.",
                             color = TextSecondary,
                             fontSize = 12.sp,
                             lineHeight = 18.sp
@@ -213,7 +213,7 @@ fun PrivacyPolicyScreen(
                     icon = Icons.Rounded.Lock,
                     accent = EmeraldGreen,
                     title = "1. Financial Data Stays on Your Device",
-                    body = "All financial figures, FIRE scenarios, Monte Carlo stress tests, tax estimations, retirement projections, recurring cashflow rules, budget categories, holdings, and imported SMS text stay locally inside private on-device storage. None of your financial records are uploaded to the developer or any developer-operated server."
+                    body = "All financial figures, FIRE scenarios, Monte Carlo stress tests, tax estimations, retirement projections, recurring cashflow rules, budget categories, and holdings are stored locally inside private app storage and are never uploaded to the developer or any developer-operated server. When you paste or share a bank SMS or alert, Aegis FIRE extracts only the transaction fields (fingerprint hash, amount, type, source, merchant, category, and date) and does not keep the SMS message text after import."
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -300,7 +300,7 @@ fun PrivacyPolicyScreen(
                     icon = Icons.Rounded.PhoneAndroid,
                     accent = EmeraldGreen,
                     title = "4. Permissions, Backups & Exports",
-                    body = "Aegis FIRE never requests READ_SMS inbox permission, contacts, camera, microphone, or broad storage access. Backups (JSON/CSV) and PDF roadmaps are created locally on your device only when you choose to save or share them via Android's Storage Access Framework or system share sheet."
+                    body = "Aegis FIRE never requests READ_SMS inbox permission, contacts, camera, microphone, or broad storage access. Manual JSON/CSV backups and PDF roadmaps are created on your device only when you choose to save or share them via Android's Storage Access Framework or system share sheet. If Android Backup is enabled in your device settings, Android may store an encrypted copy of your app data in your own Google account so it can be restored if you switch devices; the developer cannot access or see this backup."
                 )
 
                 if (isPrivacyOptionsRequired && onOpenPrivacyOptions != null) {

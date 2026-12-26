@@ -199,16 +199,16 @@ private fun SipCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
             SliderInput("Initial Lumpsum", viewModel.formatShortCurrency(params.lumpsum), params.lumpsum.toFloat(), 0f, maxLumpsum) {
                 viewModel.updateSipParams(params.copy(lumpsum = it.toDouble()))
             }
-            SliderInput("Annual Step-Up", "${(params.annualStepUpRate * 100).roundToInt()}%", (params.annualStepUpRate * 100).toFloat(), 0f, 25f, CyanAccent) {
+            SliderInput("Annual Step-Up", com.example.services.Formatters.formatRatePercent(params.annualStepUpRate), (params.annualStepUpRate * 100).toFloat(), 0f, 25f, CyanAccent) {
                 viewModel.updateSipParams(params.copy(annualStepUpRate = it / 100.0))
             }
-            SliderInput("Expected Return", "${(params.expectedReturn * 100).roundToInt()}%", (params.expectedReturn * 100).toFloat(), 1f, 22f, EmeraldGreen) {
+            SliderInput("Expected Return", com.example.services.Formatters.formatRatePercent(params.expectedReturn), (params.expectedReturn * 100).toFloat(), 1f, 22f, EmeraldGreen) {
                 viewModel.updateSipParams(params.copy(expectedReturn = it / 100.0))
             }
             SliderInput("Duration", "${params.years} yrs", params.years.toFloat(), 1f, 40f) {
                 viewModel.updateSipParams(params.copy(years = it.roundToInt()))
             }
-            SliderInput("Inflation Rate", "${(params.inflationRate * 100).roundToInt()}%", (params.inflationRate * 100).toFloat(), 0f, 12f, AmberGold) {
+            SliderInput("Inflation Rate", com.example.services.Formatters.formatRatePercent(params.inflationRate), (params.inflationRate * 100).toFloat(), 0f, 12f, AmberGold) {
                 viewModel.updateSipParams(params.copy(inflationRate = it / 100.0))
             }
         }
@@ -269,10 +269,10 @@ private fun SwpCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
             SliderInput("Monthly Withdrawal", viewModel.formatShortCurrency(params.monthlyWithdrawal), params.monthlyWithdrawal.toFloat(), if (isIndian) 5_000f else 200f, maxWithdrawal, AmberGold) {
                 viewModel.updateSwpParams(params.copy(monthlyWithdrawal = it.toDouble()))
             }
-            SliderInput("Annual Withdrawal Step-Up", "${(params.annualWithdrawalStepUp * 100).roundToInt()}%", (params.annualWithdrawalStepUp * 100).toFloat(), 0f, 12f, RoseCrimson) {
+            SliderInput("Annual Withdrawal Step-Up", com.example.services.Formatters.formatRatePercent(params.annualWithdrawalStepUp), (params.annualWithdrawalStepUp * 100).toFloat(), 0f, 12f, RoseCrimson) {
                 viewModel.updateSwpParams(params.copy(annualWithdrawalStepUp = it / 100.0))
             }
-            SliderInput("Expected Return", "${(params.expectedReturn * 100).roundToInt()}%", (params.expectedReturn * 100).toFloat(), 1f, 18f, EmeraldGreen) {
+            SliderInput("Expected Return", com.example.services.Formatters.formatRatePercent(params.expectedReturn), (params.expectedReturn * 100).toFloat(), 1f, 18f, EmeraldGreen) {
                 viewModel.updateSwpParams(params.copy(expectedReturn = it / 100.0))
             }
             SliderInput("Payout Horizon", "${params.years} yrs", params.years.toFloat(), 5f, 45f) {
@@ -386,7 +386,7 @@ private fun FdCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
             SliderInput("Tenure", "${params.years} yrs", params.years.toFloat(), 1f, 30f) {
                 viewModel.updateFdParams(params.copy(years = it.roundToInt()))
             }
-            SliderInput("Tax Slab / TDS", "${(params.taxRate * 100).roundToInt()}%", (params.taxRate * 100).toFloat(), 0f, 40f, RoseCrimson) {
+            SliderInput("Tax Slab / TDS", com.example.services.Formatters.formatRatePercent(params.taxRate), (params.taxRate * 100).toFloat(), 0f, 40f, RoseCrimson) {
                 viewModel.updateFdParams(params.copy(taxRate = it / 100.0))
             }
         }
@@ -486,10 +486,10 @@ private fun GoalCalculatorSection(viewModel: FireViewModel, isIndian: Boolean) {
             SliderInput("Time Horizon", "${params.years} yrs", params.years.toFloat(), 1f, 35f) {
                 viewModel.updateGoalParams(params.copy(years = it.roundToInt()))
             }
-            SliderInput("Expected Return", "${(params.expectedReturn * 100).roundToInt()}%", (params.expectedReturn * 100).toFloat(), 1f, 20f, EmeraldGreen) {
+            SliderInput("Expected Return", com.example.services.Formatters.formatRatePercent(params.expectedReturn), (params.expectedReturn * 100).toFloat(), 1f, 20f, EmeraldGreen) {
                 viewModel.updateGoalParams(params.copy(expectedReturn = it / 100.0))
             }
-            SliderInput("Inflation Rate", "${(params.inflationRate * 100).roundToInt()}%", (params.inflationRate * 100).toFloat(), 0f, 12f, AmberGold) {
+            SliderInput("Inflation Rate", com.example.services.Formatters.formatRatePercent(params.inflationRate), (params.inflationRate * 100).toFloat(), 0f, 12f, AmberGold) {
                 viewModel.updateGoalParams(params.copy(inflationRate = it / 100.0))
             }
         }
