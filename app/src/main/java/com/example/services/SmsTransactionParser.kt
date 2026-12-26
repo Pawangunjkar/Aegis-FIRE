@@ -55,8 +55,31 @@ object SmsTransactionParser {
         """(?i)\b(?:debited|debit|credited|credit|spent|paid|charged|received|deposited|withdrawn|purchased|purchase|sent|transferred|refund|refunded|cashback|deducted|txn\s+of|payment\s+of|amt\s+of|amount\s+of)\b"""
     )
 
+    private val completedTransactionVerbs = listOf(
+        "debited", "credited", "spent", "paid", "sent", "received",
+        "withdrawn", "deposited", "charged", "deducted", "purchased",
+        "transferred", "refunded"
+    )
+
+    private val madeTransactionVerbRegex = Regex(
+        """(?i)\bmade\s+a\b[^.!?\n;]*\btransaction\b"""
+    )
+
+    private val sentenceDisqualifierPatterns = listOf(
+        Regex("""(?i)\b(?:will\s+be|to\s+be|is\s+due|scheduled|declined|failed|unsuccessful|rejected|could\s+not|not\s+processed|insufficient|requested|approve\s+to\s+pay|pre[- ]?approved|get\s+up\s+to|win\s+up\s+to|eligible)\b"""),
+        Regex("""(?i)\b(?:otp\s+(?:for|is)|is\s+your\s+otp|code\s+is)\b""")
+    )
+
+    private val crossSentenceFailureRegex = Regex(
+        """(?i)\b(?:transaction\s+(?:failed|declined|was\s+declined|has\s+been\s+declined|unsuccessful)|tx?n\s+failed|has\s+been\s+declined|was\s+declined|payment\s+failed)\b"""
+    )
+
+    private val nonSplittingAbbreviations = setOf(
+        "rs", "no", "ref", "trxn", "avl", "dr", "cr", "mr", "ms", "st", "etc"
+    )
+
     private val ownDebitClauseRegex = Regex(
-        """(?i)\b(?:debited\s+(?:from|for|towards)|deducted\s+(?:from|for)|withdrawn\s+from|spent\s+on|charged\s+(?:on|to)\s+(?:your\s+)?(?:card|credit\s+card|amex|chase|hdfc|icici|sbi|axis|kotak|citi|discover|bofa|wells))\b"""
+        """(?i)\b(?:debited\s+(?:from|for|towards|by)|deducted\s+(?:from|for)|withdrawn\s+from|spent\s+on|charged\s+(?:on|to)\s+(?:your\s+)?(?:card|credit\s+card|amex|chase|hdfc|icici|sbi|axis|kotak|citi|citibank|discover|bofa|wells))\b"""
     )
 
     private val knownSources = listOf(
@@ -86,12 +109,27 @@ object SmsTransactionParser {
         "upi" to "UPI Wallet"
     )
 
+    private val ownBankOrAccountExactTokens = setOf(
+        "hdfc", "hdfc bank", "icici", "icici bank", "sbi", "state bank of india",
+        "axis", "axis bank", "kotak", "kotak bank", "kotak mahindra bank",
+        "chase", "amex", "american express", "citi", "citibank", "capital one",
+        "bank of america", "bofa", "wells fargo", "discover", "apple card",
+        "paytm", "google pay", "gpay", "phonepe", "paypal", "venmo", "zelle",
+        "upi", "upi wallet", "your account", "your card", "account", "acct",
+        "bank", "bank a/c", "credit card", "debit card", "checking", "savings",
+        "anyone", "someone", "no one"
+    )
+
     private val currencyAmountRegex = Regex(
         pattern = """(?i)(?<![a-z0-9])(?:rs\.?|inr|usd|\$|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
     )
 
     private val trailingCurrencyRegex = Regex(
         pattern = """(?i)([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*(?:rs\.?|inr|usd)(?![a-z0-9])"""
+    )
+
+    private val verbAmountFallbackRegex = Regex(
+        pattern = """(?i)\b(?:debited|credited)\s+(?:by|for|with)\s+([0-9][0-9,]*(?:\.[0-9]{1,2})?)(?=\s|$|[,;!?]|\.(?:\s|$))"""
     )
 
     private val accountMaskRegex = Regex(
@@ -102,8 +140,22 @@ object SmsTransactionParser {
         pattern = """(?i)(?:xx+|[*]{2,})([0-9]{3,4})\b"""
     )
 
-    private val merchantRegex = Regex(
-        pattern = """(?i)\b(?:at|to|towards|for|merchant|vpa|from)\s+([A-Za-z0-9][A-Za-z0-9 &._'-]{1,34}?)(?=\s+(?:on|via|using|ref|bal|avl|is|if|not|info|a/c|acct|card|dated|and)\b|[.,;\n]|$)"""
+    private const val MERCHANT_BODY = """([A-Za-z0-9₹$][A-Za-z0-9 @&._'/-]{0,42}?)"""
+    private const val MERCHANT_STOP =
+        """(?=\s+(?:on|via|using|ref[:#.]?|refno|ref\s+no\.?|upi(?::|/|\s|$)|avl\.?|bal|not|if|is|has\s+been|was|were|debited|paid|for|from|dated|and|a/c|acct|account|card|credited|by)\b|\s+\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b|\s+\d{1,2}[-\s]?(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*(?:[-\s]?\d{2,4})?\b|\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2}\b|[.,](?=\s|$)|[;(\n]|$)"""
+
+    private val expenseMerchantPatterns = listOf(
+        Regex("""(?i)\bat\s+$MERCHANT_BODY$MERCHANT_STOP"""),
+        Regex("""(?i)(?<!trf\s)\bto\s+$MERCHANT_BODY$MERCHANT_STOP"""),
+        Regex("""(?i)\btrf\s+to\s+$MERCHANT_BODY$MERCHANT_STOP"""),
+        Regex("""(?i)\btowards\s+$MERCHANT_BODY$MERCHANT_STOP"""),
+        Regex("""(?i);\s*$MERCHANT_BODY\s+credited\b"""),
+        Regex("""(?i)\bwith\s+$MERCHANT_BODY$MERCHANT_STOP""")
+    )
+
+    private val creditMerchantPatterns = listOf(
+        Regex("""(?i)\bby\s+(?:neft|imps|upi|rtgs)\s+from\s+$MERCHANT_BODY$MERCHANT_STOP"""),
+        Regex("""(?i)\bfrom\s+$MERCHANT_BODY$MERCHANT_STOP""")
     )
 
     private fun containsToken(text: String, token: String): Boolean {
@@ -156,7 +208,8 @@ object SmsTransactionParser {
         val type = detectTransactionType(lower)
         val source = extractSourceName(cleaned, lower)
         val merchant = extractMerchant(cleaned, type, source)
-        val category = inferCategory(lower, type, merchant)
+        val isCardBillPayment = isCardBillPaymentMessage(lower, type)
+        val category = if (isCardBillPayment) "Debt Payment" else inferCategory(lower, type, merchant)
         val fp = fingerprintFor(cleaned)
 
         return ParsedSmsDraft(
@@ -168,11 +221,88 @@ object SmsTransactionParser {
             merchant = merchant,
             suggestedCategory = category,
             isDuplicate = existingFingerprints.contains(fp),
-            isNotPayment = false
+            isNotPayment = false,
+            isCardBillPayment = isCardBillPayment
         )
     }
 
+    private fun isCardBillPaymentMessage(lower: String, type: SmsTransactionType): Boolean {
+        if (type != SmsTransactionType.CREDIT) return false
+        val hasRefundSignal = containsToken(lower, "refund") ||
+            containsToken(lower, "refunded") ||
+            containsToken(lower, "cashback")
+        if (hasRefundSignal) return false
+        val mentionsCreditCard = containsToken(lower, "credit card")
+        val hasPaymentReceived = containsToken(lower, "payment") ||
+            containsToken(lower, "received") ||
+            containsToken(lower, "bill")
+        return mentionsCreditCard && hasPaymentReceived
+    }
+
+    private fun splitIntoSentences(text: String): List<String> {
+        val sentences = mutableListOf<String>()
+        val current = StringBuilder()
+        var i = 0
+        while (i < text.length) {
+            val ch = text[i]
+            when {
+                ch == '\r' || ch == '\n' || ch == ';' || ch == '!' || ch == '?' -> {
+                    val part = current.toString().trim()
+                    if (part.isNotEmpty()) sentences.add(part)
+                    current.clear()
+                }
+                ch == '.' && i + 1 < text.length && text[i + 1].isWhitespace() -> {
+                    // Do not split inside known abbreviations or inside decimal numbers (already guarded by next whitespace check)
+                    val wordBefore = current.toString()
+                        .takeLastWhile { it.isLetter() }
+                        .lowercase(Locale.US)
+                    if (wordBefore in nonSplittingAbbreviations) {
+                        current.append(ch)
+                    } else {
+                        val part = current.toString().trim()
+                        if (part.isNotEmpty()) sentences.add(part)
+                        current.clear()
+                    }
+                }
+                else -> current.append(ch)
+            }
+            i++
+        }
+        val tail = current.toString().trim()
+        if (tail.isNotEmpty()) sentences.add(tail)
+        return sentences
+    }
+
+    private fun isCompletedTransactionSentence(sentence: String): Boolean {
+        val lowerSentence = sentence.lowercase(Locale.US)
+        if (extractAmount(sentence) == null) return false
+        val hasCompletedVerb = containsAnyToken(lowerSentence, completedTransactionVerbs) ||
+            madeTransactionVerbRegex.containsMatchIn(sentence)
+        if (!hasCompletedVerb) return false
+        return sentenceDisqualifierPatterns.none { it.containsMatchIn(lowerSentence) }
+    }
+
     private fun detectNonPaymentReason(cleaned: String, lower: String): String? {
+        val sentences = splitIntoSentences(cleaned)
+        val completedSentenceIndices = sentences.indices.filter { idx ->
+            isCompletedTransactionSentence(sentences[idx])
+        }
+        if (completedSentenceIndices.isNotEmpty()) {
+            // Point 1d exception: another sentence explicitly indicates this transaction failed / was declined without a credit/refund
+            val hasRefundOrCredit = containsToken(lower, "refund") ||
+                containsToken(lower, "refunded") ||
+                containsToken(lower, "cashback")
+            val otherSentenceDeclinedOrFailed = sentences.indices.any { idx ->
+                idx !in completedSentenceIndices &&
+                    !hasRefundOrCredit &&
+                    crossSentenceFailureRegex.containsMatchIn(sentences[idx])
+            }
+            if (otherSentenceDeclinedOrFailed) {
+                return "Declined / Failed Attempt"
+            }
+            return null
+        }
+
         if (otpRejectionPatterns.any { it.containsMatchIn(cleaned) }) {
             return "OTP / Verification Code"
         }
@@ -277,14 +407,15 @@ object SmsTransactionParser {
     )
 
     private fun extractAmount(text: String): Double? {
-        val matches = (currencyAmountRegex.findAll(text) + trailingCurrencyRegex.findAll(text))
+        val currencyMatches = (currencyAmountRegex.findAll(text) + trailingCurrencyRegex.findAll(text))
             .distinctBy { it.range.first }
             .toList()
-        if (matches.isEmpty()) return null
 
-        val candidates = matches.mapNotNull { match ->
+        val candidates = mutableListOf<AmountCandidate>()
+
+        currencyMatches.forEach { match ->
             val numeric = match.groupValues[1].replace(",", "").toDoubleOrNull()
-            if (numeric == null || numeric <= 0.0) return@mapNotNull null
+            if (numeric == null || numeric <= 0.0) return@forEach
 
             val start = match.range.first
             val end = match.range.last + 1
@@ -306,13 +437,37 @@ object SmsTransactionParser {
             }
             if (!isBalanceNumber && start < text.length / 2) score += 5
 
-            AmountCandidate(
-                value = numeric,
-                startIndex = start,
-                endIndex = end,
-                score = score
+            candidates.add(
+                AmountCandidate(
+                    value = numeric,
+                    startIndex = start,
+                    endIndex = end,
+                    score = score
+                )
             )
         }
+
+        verbAmountFallbackRegex.findAll(text).forEach { match ->
+            val rawToken = match.groupValues[1]
+            // Avoid matching unformatted 9+ digit phone, account, or reference numbers
+            if (!rawToken.contains(',') && !rawToken.contains('.') && rawToken.length >= 9) return@forEach
+            val numeric = rawToken.replace(",", "").toDoubleOrNull() ?: return@forEach
+            if (numeric <= 0.0 || numeric >= 1_000_000_000.0) return@forEach
+            val overlapsCurrency = candidates.any {
+                match.range.first < it.endIndex && match.range.last >= it.startIndex
+            }
+            if (!overlapsCurrency) {
+                candidates.add(
+                    AmountCandidate(
+                        value = numeric,
+                        startIndex = match.range.first,
+                        endIndex = match.range.last + 1,
+                        score = 80
+                    )
+                )
+            }
+        }
+
         if (candidates.isEmpty()) return null
         val best = candidates.maxByOrNull { it.score } ?: return null
         if (best.score <= -50 && candidates.none { it.score > -50 }) {
@@ -404,19 +559,52 @@ object SmsTransactionParser {
         }
     }
 
+    private fun isValidMerchantCandidate(candidate: String, source: String): Boolean {
+        val trimmed = candidate.trim().trimEnd('-', '.', ',', ':')
+        if (trimmed.length < 2) return false
+        val first = trimmed.first()
+        if (first == '$' || first == '₹' || first == '€' || first == '£' || first.isDigit()) return false
+
+        val lower = trimmed.lowercase(Locale.US)
+        if (Regex("""^(?:rs|inr|usd)(?:\.|\b)""").containsMatchIn(lower)) return false
+        if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("www.")) return false
+
+        val strippedSource = source.replace(Regex("""\s*••[0-9]+$"""), "").trim().lowercase(Locale.US)
+        if (lower == source.lowercase(Locale.US) || (strippedSource.isNotEmpty() && lower == strippedSource)) {
+            return false
+        }
+        if (lower in ownBankOrAccountExactTokens) return false
+        if (lower.startsWith("a/c") ||
+            lower.startsWith("acct") ||
+            lower.startsWith("account") ||
+            lower.startsWith("card ") ||
+            lower.startsWith("your ") ||
+            lower.startsWith("xx") ||
+            lower.startsWith("*") ||
+            lower.startsWith("ending ")
+        ) {
+            return false
+        }
+        if (Regex("""^(?:[a-z\s]+?\s+)?(?:bank|a/c|acct|account|credit card|debit card|card)\s+(?:a/c|acct|xx|\*|ending|no\.?|[0-9x*]+)""").containsMatchIn(lower)) {
+            return false
+        }
+        return true
+    }
+
     private fun extractMerchant(raw: String, type: SmsTransactionType, source: String): String {
-        val match = merchantRegex.findAll(raw)
-        for (m in match) {
-            val extracted = m.groupValues.getOrNull(1)?.trim()
-            if (!extracted.isNullOrBlank() && extracted.length >= 2) {
-                val lowerExt = extracted.lowercase(Locale.US)
-                val looksLikeBankSelfRef = lowerExt.startsWith("a/c") ||
-                    lowerExt.startsWith("acct") ||
-                    lowerExt.startsWith("xx") ||
-                    lowerExt.startsWith("your ") ||
-                    lowerExt.equals(source, ignoreCase = true)
-                if (!looksLikeBankSelfRef) {
-                    return extracted.trimEnd('-', '.', ',', ':')
+        val patterns = if (type == SmsTransactionType.CREDIT) {
+            creditMerchantPatterns
+        } else {
+            expenseMerchantPatterns
+        }
+        for (regex in patterns) {
+            for (m in regex.findAll(raw)) {
+                val extracted = m.groupValues.getOrNull(1)
+                    ?.trim()
+                    ?.trimEnd('-', '.', ',', ':')
+                    ?: continue
+                if (isValidMerchantCandidate(extracted, source)) {
+                    return extracted
                 }
             }
         }

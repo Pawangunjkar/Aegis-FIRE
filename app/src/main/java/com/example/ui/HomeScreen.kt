@@ -667,7 +667,7 @@ fun HomeScreen(
                                             val res = snackbarHostState.showSnackbar(
                                                 message = "$tier FIRE example loaded",
                                                 actionLabel = "Undo",
-                                                duration = SnackbarDuration.Short
+                                                duration = SnackbarDuration.Long
                                             )
                                             if (res == SnackbarResult.ActionPerformed) {
                                                 viewModel.undoFirePreset()

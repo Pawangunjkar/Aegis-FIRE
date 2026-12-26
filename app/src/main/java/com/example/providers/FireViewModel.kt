@@ -902,12 +902,19 @@ class FireViewModel : ViewModel() {
                 try {
                     val parsedSms = smsEntryListAdapter.fromJson(smsJson)
                     if (parsedSms != null) {
-                        val hadRawMessage = parsedSms.any { it.rawMessage.isNotEmpty() }
+                        val needsNormalization = parsedSms.any { it.rawMessage.isNotEmpty() || it.yearMonth.isBlank() }
                         val cleanedSms = parsedSms.map { entry ->
-                            if (entry.rawMessage.isEmpty()) entry else entry.copy(rawMessage = "")
+                            val normalizedMonth = entry.yearMonth.ifBlank {
+                                RecurringTransactionEngine.yearMonthFromMillis(entry.importedAtMillis)
+                            }
+                            if (entry.rawMessage.isEmpty() && entry.yearMonth == normalizedMonth) {
+                                entry
+                            } else {
+                                entry.copy(rawMessage = "", yearMonth = normalizedMonth)
+                            }
                         }
                         _smsEntries.value = cleanedSms
-                        if (hadRawMessage) {
+                        if (needsNormalization) {
                             prefs.edit().putString(KEY_SMS_ENTRIES, smsEntryListAdapter.toJson(cleanedSms)).apply()
                         }
                     }
@@ -1383,7 +1390,7 @@ class FireViewModel : ViewModel() {
             refreshSmsLedgerSummaryForCurrentMonth()
             return false
         }
-        if (savedMonth == targetYearMonth) {
+        if (!RecurringTransactionEngine.isLaterYearMonth(targetYearMonth, savedMonth)) {
             _currentBudgetMonth.value = savedMonth
             refreshSmsLedgerSummaryForCurrentMonth()
             return false
@@ -1391,7 +1398,11 @@ class FireViewModel : ViewModel() {
 
         // Archive only the saved old month; do not invent empty intermediate months
         val oldSmsCredits = _smsEntries.value
-            .filter { it.type == SmsTransactionType.CREDIT && it.yearMonth == savedMonth }
+            .filter {
+                it.type == SmsTransactionType.CREDIT &&
+                    it.yearMonth == savedMonth &&
+                    !it.category.equals("Debt Payment", ignoreCase = true)
+            }
             .sumOf { it.amount }
         val oldSummary = BudgetEngine.calculateBudgetSummary(
             categories = _budgetCategories.value,
@@ -1439,7 +1450,11 @@ class FireViewModel : ViewModel() {
     private fun recalculateBudget() {
         val activeMonth = _currentBudgetMonth.value
         val currentMonthSmsCredits = _smsEntries.value
-            .filter { it.type == SmsTransactionType.CREDIT && it.yearMonth == activeMonth }
+            .filter {
+                it.type == SmsTransactionType.CREDIT &&
+                    it.yearMonth == activeMonth &&
+                    !it.category.equals("Debt Payment", ignoreCase = true)
+            }
             .sumOf { it.amount }
         _budgetSummary.value = BudgetEngine.calculateBudgetSummary(
             categories = _budgetCategories.value,
@@ -1841,19 +1856,26 @@ class FireViewModel : ViewModel() {
     }
 
     // Currency formatting
+    private fun normalizeZeroCurrency(amount: Double): Double {
+        if (!amount.isFinite()) return 0.0
+        return if (abs(amount) < 0.5 || kotlin.math.round(amount) == 0.0) 0.0 else amount
+    }
+
     fun formatCurrency(amount: Double, forceIndian: Boolean = _isIndianCurrency.value): String {
+        val safeAmount = normalizeZeroCurrency(amount)
         val formatter = if (forceIndian) {
             NumberFormat.getCurrencyInstance(Locale("en", "IN"))
         } else {
             NumberFormat.getCurrencyInstance(Locale.US)
         }
         formatter.maximumFractionDigits = 0
-        return formatter.format(amount)
+        return formatter.format(safeAmount)
     }
 
     fun formatShortCurrency(amount: Double, forceIndian: Boolean = _isIndianCurrency.value): String {
-        val sign = if (amount < 0) "-" else ""
-        val value = abs(amount)
+        val safeAmount = normalizeZeroCurrency(amount)
+        val sign = if (safeAmount < 0.0) "-" else ""
+        val value = abs(safeAmount)
         val symbol = if (forceIndian) "₹" else "$"
 
         return if (forceIndian) {
@@ -1862,7 +1884,7 @@ class FireViewModel : ViewModel() {
                 value >= 1_00_000.0 -> "$sign$symbol${String.format(Locale.US, "%.2f", value / 1_00_000.0)} L"
                 else -> {
                     val fmt = NumberFormat.getCurrencyInstance(Locale("en", "IN")).apply { maximumFractionDigits = 0 }
-                    fmt.format(amount)
+                    fmt.format(safeAmount)
                 }
             }
         } else {
@@ -1871,7 +1893,7 @@ class FireViewModel : ViewModel() {
                 value >= 1_000.0 -> "$sign$symbol${String.format(Locale.US, "%.1f", value / 1_000.0)}k"
                 else -> {
                     val fmt = NumberFormat.getCurrencyInstance(Locale.US).apply { maximumFractionDigits = 0 }
-                    fmt.format(amount)
+                    fmt.format(safeAmount)
                 }
             }
         }
@@ -2043,7 +2065,12 @@ class FireViewModel : ViewModel() {
             _budgetHistory.value = backup.budgetHistory
                 .sortedByDescending { it.yearMonth }
                 .take(MAX_BUDGET_HISTORY_MONTHS)
-            val cleanedSms = backup.smsEntries.map { it.copy(rawMessage = "") }
+            val cleanedSms = backup.smsEntries.map { entry ->
+                val normalizedMonth = entry.yearMonth.ifBlank {
+                    RecurringTransactionEngine.yearMonthFromMillis(entry.importedAtMillis)
+                }
+                entry.copy(rawMessage = "", yearMonth = normalizedMonth)
+            }
             _smsEntries.value = cleanedSms
             refreshSmsLedgerSummaryForCurrentMonth()
             _bookmarkedTipIds.value = backup.bookmarkedTipIds.toSet()

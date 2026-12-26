@@ -270,10 +270,13 @@ fun SliderInput(
         val effectiveMax = maxTypedValue ?: if (isMoney) 10_000_000_000.0 else safeMax.toDouble()
         val effectiveMin = if (isMoney) 0.0 else min.toDouble()
 
+        val isIndianMoney = formattedValue.contains("₹")
         val rangeCaption = if (isMoney) {
-            "Enter an amount from 0 up to ${
-                if (effectiveMax >= 10_000_000_000.0) "10,000,000,000" else "1,000,000,000"
-            }"
+            if (isIndianMoney) {
+                "Enter an amount from ₹0 to ₹1,000 Cr"
+            } else {
+                "Enter an amount from $0 to $1,000M"
+            }
         } else {
             val minLabel = formatInitialEditValue(effectiveMin, wholeNumberOnly, isPercent)
             val maxLabel = formatInitialEditValue(effectiveMax, wholeNumberOnly, isPercent)

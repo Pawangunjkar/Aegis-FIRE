@@ -31,6 +31,23 @@ object RecurringTransactionEngine {
         return calendar.get(Calendar.DAY_OF_MONTH).coerceIn(1, 31)
     }
 
+    fun yearMonthFromMillis(millis: Long): String {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = millis
+        }
+        return currentYearMonth(cal)
+    }
+
+    fun isLaterYearMonth(candidate: String, reference: String): Boolean {
+        val candidateMonths = parseTotalMonths(candidate)
+        val referenceMonths = parseTotalMonths(reference)
+        return if (candidateMonths != null && referenceMonths != null) {
+            candidateMonths > referenceMonths
+        } else {
+            candidate > reference
+        }
+    }
+
     private fun parseTotalMonths(yearMonth: String?): Int? {
         if (yearMonth.isNullOrBlank()) return null
         val parts = yearMonth.split("-")

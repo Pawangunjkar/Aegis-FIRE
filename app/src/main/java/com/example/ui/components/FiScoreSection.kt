@@ -210,7 +210,7 @@ fun FiScoreGamificationSection(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = if (scoreSummary.hasAssetsOrDebt) scoreSummary.rank.tagline else "Add your assets and debts to see your score",
+                        text = scoreSummary.rank.tagline,
                         color = TextMuted,
                         fontSize = 12.sp
                     )

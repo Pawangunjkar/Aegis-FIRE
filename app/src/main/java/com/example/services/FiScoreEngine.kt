@@ -77,10 +77,11 @@ object FiScoreEngine {
         }
         val automationPts = if (activeAutoRules > 0) 50 else 0
 
-        val budgetTargetRatio = if (budgetSummary.totalCategorySavingTargets > 0.0) {
+        val hasBudgetTargets = budgetSummary.totalCategorySavingTargets > 0.0
+        val budgetTargetRatio = if (hasBudgetTargets) {
             (budgetSummary.totalProjectedCategorySavings / budgetSummary.totalCategorySavingTargets).coerceIn(0.0, 1.0)
         } else {
-            1.0
+            0.0
         }
         val budgetTargetPts = (budgetTargetRatio * 50.0).roundToInt()
         val cashflowScore = (savingsRatePts + automationPts + budgetTargetPts).coerceIn(0, 250)
@@ -192,9 +193,9 @@ object FiScoreEngine {
                 description = "Hit at least 75% of your combined monthly budget saving targets.",
                 category = FiAchievementCategory.CASHFLOW,
                 points = 70,
-                progress = (budgetTargetRatio / 0.75).coerceIn(0.0, 1.0),
-                progressLabel = "${(budgetTargetRatio * 100).roundToInt()}% of goal",
-                isUnlocked = budgetTargetRatio >= 0.75
+                progress = if (hasBudgetTargets) (budgetTargetRatio / 0.75).coerceIn(0.0, 1.0) else 0.0,
+                progressLabel = if (hasBudgetTargets) "${(budgetTargetRatio * 100).roundToInt()}% of goal" else "No target",
+                isUnlocked = hasBudgetTargets && budgetTargetRatio >= 0.75
             ),
             FiAchievement(
                 id = "autopilot_wealth",

@@ -26,6 +26,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -76,12 +78,20 @@ fun SmsImportDialog(
     val clipboardManager = LocalClipboardManager.current
     var rawText by remember(initialText) { mutableStateOf(initialText) }
     var drafts by remember { mutableStateOf<List<ParsedSmsDraft>>(emptyList()) }
+    var selectedFingerprints by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     LaunchedEffect(rawText) {
-        drafts = parseSmsInput(rawText)
+        val parsed = parseSmsInput(rawText)
+        drafts = parsed
+        selectedFingerprints = parsed
+            .filter { !it.isDuplicate && !it.isNotPayment && !it.isCardBillPayment && it.amount > 0.0 }
+            .map { it.fingerprint }
+            .toSet()
     }
 
-    val actionableDrafts = drafts.filter { !it.isDuplicate && !it.isNotPayment && it.amount > 0.0 }
+    val actionableDrafts = drafts.filter {
+        !it.isDuplicate && !it.isNotPayment && it.amount > 0.0 && selectedFingerprints.contains(it.fingerprint)
+    }
     val expenseCategoryOptions = remember(existingBudgetCategories) {
         (existingBudgetCategories + listOf(
             "Food & Dining",
@@ -97,7 +107,7 @@ fun SmsImportDialog(
             .distinctBy { it.lowercase() }
     }
     val creditCategoryOptions = remember {
-        listOf("Salary", "Credit / Income", "Credit / Refund", "Investment Return")
+        listOf("Salary", "Credit / Income", "Credit / Refund", "Investment Return", "Debt Payment")
     }
 
     AlertDialog(
@@ -261,11 +271,19 @@ fun SmsImportDialog(
                     drafts.forEachIndexed { index, draft ->
                         ParsedSmsDraftCard(
                             draft = draft,
+                            isSelected = selectedFingerprints.contains(draft.fingerprint),
                             formatCurrency = formatCurrency,
                             categoryOptions = if (draft.type == SmsTransactionType.CREDIT) {
                                 creditCategoryOptions
                             } else {
                                 expenseCategoryOptions
+                            },
+                            onToggleSelected = { checked ->
+                                selectedFingerprints = if (checked) {
+                                    selectedFingerprints + draft.fingerprint
+                                } else {
+                                    selectedFingerprints - draft.fingerprint
+                                }
                             },
                             onToggleType = { newType ->
                                 val nextDefaultCategory = if (newType == SmsTransactionType.CREDIT) {
@@ -331,8 +349,10 @@ fun SmsImportDialog(
 @Composable
 private fun ParsedSmsDraftCard(
     draft: ParsedSmsDraft,
+    isSelected: Boolean,
     formatCurrency: (Double) -> String,
     categoryOptions: List<String>,
+    onToggleSelected: (Boolean) -> Unit,
     onToggleType: (SmsTransactionType) -> Unit,
     onSelectCategory: (String) -> Unit
 ) {
@@ -340,6 +360,7 @@ private fun ParsedSmsDraftCard(
     val isInactive = draft.isDuplicate || draft.isNotPayment
     val accentColor = when {
         isInactive -> TextMuted
+        draft.isCardBillPayment -> AmberGold
         isCredit -> EmeraldGreen
         else -> RoseCrimson
     }
@@ -351,7 +372,7 @@ private fun ParsedSmsDraftCard(
             .fillMaxWidth()
             .border(
                 1.dp,
-                if (isInactive) Color.White.copy(alpha = 0.08f) else accentColor.copy(alpha = 0.35f),
+                if (isInactive || !isSelected) Color.White.copy(alpha = 0.08f) else accentColor.copy(alpha = 0.35f),
                 RoundedCornerShape(12.dp)
             )
     ) {
@@ -361,6 +382,18 @@ private fun ParsedSmsDraftCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (!isInactive) {
+                    Checkbox(
+                        checked = isSelected,
+                        onCheckedChange = onToggleSelected,
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = EmeraldGreen,
+                            checkmarkColor = DeepObsidian,
+                            uncheckedColor = TextSecondary
+                        ),
+                        modifier = Modifier.testTag("sms_draft_checkbox_${draft.fingerprint}")
+                    )
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = draft.merchant,
@@ -395,6 +428,20 @@ private fun ParsedSmsDraftCard(
                                 Text(
                                     text = "Not a payment",
                                     color = TextSecondary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        } else if (draft.isCardBillPayment) {
+                            Box(
+                                modifier = Modifier
+                                    .background(AmberGold.copy(alpha = 0.16f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .testTag("sms_card_bill_payment_badge")
+                            ) {
+                                Text(
+                                    text = "Card bill payment",
+                                    color = AmberGold,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
                                 )

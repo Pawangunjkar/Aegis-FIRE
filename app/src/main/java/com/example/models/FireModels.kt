@@ -658,7 +658,8 @@ data class ParsedSmsDraft(
     val merchant: String,
     val suggestedCategory: String,
     val isDuplicate: Boolean = false,
-    val isNotPayment: Boolean = false
+    val isNotPayment: Boolean = false,
+    val isCardBillPayment: Boolean = false
 )
 
 data class SourceLedgerBreakdown(

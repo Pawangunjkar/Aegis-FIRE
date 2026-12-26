@@ -219,7 +219,7 @@ object InvestmentEngine {
                 totalUnrealizedPnL = 0.0,
                 totalUnrealizedPnLPercent = 0.0,
                 totalLiabilities = totalDebt,
-                netWorth = -totalDebt
+                netWorth = 0.0 - totalDebt
             )
         }
 

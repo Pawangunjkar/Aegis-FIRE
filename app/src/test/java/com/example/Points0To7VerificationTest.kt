@@ -258,10 +258,14 @@ class Points0To7VerificationTest {
 
         val score = vm.fiScoreSummary.value
         assertFalse(score.hasAssetsOrDebt)
+        assertEquals(0, score.totalScore)
         assertEquals(0, score.debtFreedomScore)
+        assertEquals(0, score.cashflowScore)
+        assertEquals(0, score.unlockedCount)
         assertFalse(score.achievements.first { it.id == "high_apr_slayer" }.isUnlocked)
         assertFalse(score.achievements.first { it.id == "debt_free_sovereign" }.isUnlocked)
         assertFalse(score.achievements.first { it.id == "first_debt_dent" }.isUnlocked)
+        assertFalse(score.achievements.first { it.id == "target_saver" }.isUnlocked)
         assertNull(vm.recentAchievementUnlock.value)
         assertNull(vm.pendingInAppReviewMilestone.value)
     }
@@ -403,8 +407,8 @@ class Points0To7VerificationTest {
             }
         }
         composeTestRule.waitForIdle()
-        composeTestRule.onAllNodesWithText("Add your assets and debts to see your score").assertCountEquals(2)
-        composeTestRule.onAllNodesWithText("Add your assets and debts to see your score")[0].assertIsDisplayed()
+        composeTestRule.onAllNodesWithText("Add your assets and debts to see your score").assertCountEquals(1)
+        composeTestRule.onNodeWithTag("fi_empty_score_hint").performScrollTo().assertIsDisplayed()
     }
 
     @Test

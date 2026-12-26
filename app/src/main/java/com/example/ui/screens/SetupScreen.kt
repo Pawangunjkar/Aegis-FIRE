@@ -148,7 +148,7 @@ fun SetupScreen(
             }
 
             Text(
-                text = "Everything stays offline on your device. Enter your starting numbers or explore with sample figures first.",
+                text = "Your numbers are saved on this device. Enter your starting numbers or explore with sample figures first.",
                 color = TextSecondary,
                 fontSize = 13.sp,
                 lineHeight = 19.sp

@@ -138,10 +138,17 @@ fun PortfolioTab(
                         Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, tint = EmeraldGreen, modifier = Modifier.size(18.dp))
                         Text("TOTAL NET WORTH", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
                     }
-                    val pnlPositive = summary.totalUnrealizedPnL >= 0.0
+                    val pnlZero = kotlin.math.abs(summary.totalUnrealizedPnL) < 0.5 && kotlin.math.abs(summary.totalUnrealizedPnLPercent) < 0.05
+                    val pnlPositive = !pnlZero && summary.totalUnrealizedPnL > 0.0
+                    val formattedPnl = viewModel.formatShortCurrency(if (pnlZero) 0.0 else summary.totalUnrealizedPnL)
+                    val formattedPnlPct = String.format(Locale.US, "%.1f", if (pnlZero) 0.0 else summary.totalUnrealizedPnLPercent)
                     Text(
-                        text = "${if (pnlPositive) "+" else ""}${viewModel.formatShortCurrency(summary.totalUnrealizedPnL)} (${if (pnlPositive) "+" else ""}${String.format(Locale.US, "%.1f", summary.totalUnrealizedPnLPercent)}%)",
-                        color = if (pnlPositive) EmeraldGreen else RoseCrimson,
+                        text = "${if (pnlPositive) "+" else ""}$formattedPnl (${if (pnlPositive) "+" else ""}$formattedPnlPct%)",
+                        color = when {
+                            pnlZero -> TextSecondary
+                            pnlPositive -> EmeraldGreen
+                            else -> RoseCrimson
+                        },
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
@@ -369,7 +376,8 @@ fun PortfolioTab(
             filteredHoldings.forEach { holding ->
                 val pnl = holding.unrealizedPnL
                 val pnlPct = holding.unrealizedPnLPercent
-                val isProfit = pnl >= 0.0
+                val pnlZero = kotlin.math.abs(pnl) < 0.5 && kotlin.math.abs(pnlPct) < 0.05
+                val isProfit = !pnlZero && pnl > 0.0
 
                 Card(
                     colors = CardDefaults.cardColors(containerColor = SurfaceCard),
@@ -424,8 +432,12 @@ fun PortfolioTab(
                                     fontSize = 15.sp
                                 )
                                 Text(
-                                    text = "${if (isProfit) "+" else ""}${viewModel.formatShortCurrency(pnl)} (${if (isProfit) "+" else ""}${String.format(Locale.US, "%.1f", pnlPct)}%)",
-                                    color = if (isProfit) EmeraldGreen else RoseCrimson,
+                                    text = "${if (isProfit) "+" else ""}${viewModel.formatShortCurrency(if (pnlZero) 0.0 else pnl)} (${if (isProfit) "+" else ""}${String.format(Locale.US, "%.1f", if (pnlZero) 0.0 else pnlPct)}%)",
+                                    color = when {
+                                        pnlZero -> TextSecondary
+                                        isProfit -> EmeraldGreen
+                                        else -> RoseCrimson
+                                    },
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium
